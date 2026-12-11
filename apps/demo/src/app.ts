@@ -2,7 +2,7 @@ import {
   clearedSessionCookie,
   createPasskeys,
   PasskeyError,
-  SESSION_COOKIE,
+  sessionTransport,
   sessionValueFrom,
   type CeremonyOutcome,
   type PasskeyErrorCode,
@@ -285,10 +285,10 @@ async function route(
   if (request.method === "POST") {
     const entry = POST[url.pathname];
     if (!entry) return error(404, "not found");
-    const bearer = request.headers.get("Authorization")?.startsWith("Bearer ") ?? false;
+    const transport = sessionTransport(request);
     // The library takes the bearer header over the cookie, so which session the caller meant is unclear.
-    if (bearer && hasSessionCookie(request)) return error(400, "bearer header and session cookie both sent");
-    if (!(bearer && entry.ownSession) && request.headers.get("Origin") !== env.ORIGIN) {
+    if (transport === "both") return error(400, "bearer header and session cookie both sent");
+    if (!(transport === "bearer" && entry.ownSession) && request.headers.get("Origin") !== env.ORIGIN) {
       return error(403, "origin not allowed");
     }
     let body: any;
@@ -307,9 +307,4 @@ async function route(
     return handler({ request, env, passkeys, ctx, body: {} });
   }
   return error(405, "method not allowed");
-}
-
-function hasSessionCookie(request: Request): boolean {
-  const cookie = request.headers.get("Cookie") ?? "";
-  return cookie.split(";").some((part) => part.trim().split("=")[0] === SESSION_COOKIE);
 }

@@ -59,7 +59,13 @@ export {
 export type { CeremonyFailure } from "./failures.ts";
 export { REFUSAL_BODY, REFUSAL_STATUS, type Ceremony } from "./refusal.ts";
 export { SECURITY_KEY } from "./security-key.ts";
-export { SESSION_COOKIE, clearedSessionCookie, sessionValueFrom } from "./http.ts";
+export {
+  SESSION_COOKIE,
+  clearedSessionCookie,
+  sessionTransport,
+  sessionValueFrom,
+  type SessionTransport,
+} from "./http.ts";
 
 // The Durable Objects an application binds, and the prefix on their instance names
 export { PASSKEY_DURABLE_OBJECTS, type PasskeyBindings } from "./durable-objects.ts";
