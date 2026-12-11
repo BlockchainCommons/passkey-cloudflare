@@ -187,7 +187,7 @@ describe("the refusal policy runner", () => {
     ]);
   });
 
-  it("makes today's hash, RP ID and limiter calls for every step that passes", async () => {
+  it("makes the hash, RP ID and limiter calls each step's row names, when it passes", async () => {
     const steps: [RefusalPolicyRow, string[]][] = [
       [ceremonies.register, ["rp register", `hit ceremony:${SOURCE_HASH}`, "hit ceremony:global"]],
       [ceremonies.login, ["rp login", `hit ceremony:${SOURCE_HASH}`, "hit ceremony:global"]],

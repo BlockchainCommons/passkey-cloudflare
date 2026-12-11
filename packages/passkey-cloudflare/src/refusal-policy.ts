@@ -43,7 +43,7 @@ export interface RefusalPolicyRow {
   readonly otherError: "internal-error" | "options-internal-error";
 }
 
-const CEREMONY: Omit<RefusalPolicyRow, "recordedUnder"> = {
+const CEREMONY_ROW: Omit<RefusalPolicyRow, "recordedUnder"> = {
   perSource: { bucket: "ceremony", limit: "ceremonyPerSource" },
   ceremonyGlobal: false,
   recoverPerSource: false,
@@ -75,13 +75,13 @@ export const REFUSAL_POLICY: {
   readonly nameCheck: RefusalPolicyRow;
 } = {
   ceremonies: {
-    register: { ...CEREMONY, recordedUnder: "register", ceremonyGlobal: true },
-    login: { ...CEREMONY, recordedUnder: "login", ceremonyGlobal: true },
-    recover: { ...CEREMONY, recordedUnder: "recover", ceremonyGlobal: true, recoverPerSource: true },
-    rebind: { ...CEREMONY, recordedUnder: "rebind", ceremonyGlobal: true },
-    "step-up": { ...CEREMONY, recordedUnder: "step-up" },
-    approve: { ...CEREMONY, recordedUnder: "approve" },
-    enrol: { ...CEREMONY, recordedUnder: "enrol" },
+    register: { ...CEREMONY_ROW, recordedUnder: "register", ceremonyGlobal: true },
+    login: { ...CEREMONY_ROW, recordedUnder: "login", ceremonyGlobal: true },
+    recover: { ...CEREMONY_ROW, recordedUnder: "recover", ceremonyGlobal: true, recoverPerSource: true },
+    rebind: { ...CEREMONY_ROW, recordedUnder: "rebind", ceremonyGlobal: true },
+    "step-up": { ...CEREMONY_ROW, recordedUnder: "step-up" },
+    approve: { ...CEREMONY_ROW, recordedUnder: "approve" },
+    enrol: { ...CEREMONY_ROW, recordedUnder: "enrol" },
   },
   options: {
     register: { ...ANONYMOUS_OPTIONS, recordedUnder: "register" },

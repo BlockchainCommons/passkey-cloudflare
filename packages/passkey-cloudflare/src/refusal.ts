@@ -5,7 +5,10 @@ export const CEREMONIES = ["register", "login", "enrol", "recover", "step-up", "
 
 export type Ceremony = (typeof CEREMONIES)[number];
 
-/** Thrown inside a ceremony to refuse it. It never leaves the library. */
+/**
+ * Thrown inside a ceremony to refuse it. No response carries it; only
+ * `passkey-cloudflare/testing` exports it, for tests of the runner.
+ */
 export class CeremonyRefusal extends Error {
   // Declared, not a constructor parameter property: Node loads this file
   // through `passkey-cloudflare/testing` and cannot strip one.
