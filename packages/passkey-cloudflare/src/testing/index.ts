@@ -2,6 +2,9 @@
 export { SoftwareAuthenticator } from "./authenticator.ts";
 export type { Algorithm, AuthenticatorOptions, StoredCredential, Tamper } from "./authenticator.ts";
 export { encodeCbor } from "./cbor.ts";
+// A browser for an app's tests to send requests through, with no app's routes.
+export { TestBrowser, softwareAuthenticator, uniqueName } from "./browser.ts";
+export type { Answering, BrowserAuthenticator, Target } from "./browser.ts";
 // The label-draw seam the library itself draws through, exported so a test can replace it.
 export { labelDraws } from "../app-tier/label-draws.ts";
 // The RP IDs this isolate has seen match their stored one, exported so a test can clear it.
