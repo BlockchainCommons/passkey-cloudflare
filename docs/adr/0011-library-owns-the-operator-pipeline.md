@@ -13,5 +13,5 @@ The ordering is the part every application would otherwise get wrong: an entry w
 
 - Operator log entries name what was acted on as a target of a kind and an id, and the member it concerns where there is one, so an application's action on its own data still shows in that member's history.
 - The entry is written and the action run at one point in the pipeline, so a signed operator approval over the entry can be added there once, for application actions too.
-- The `Passkeys` interface carries no operator action. `createPasskeys` keeps the operator actions, and the binding and storage prefix of each store beside `passkeys` such as the operator log, in a lookup private to the library, so they are reachable only through `createOperators`, and an application gives it no log.
+- The `Passkeys` interface carries no operator action. `createPasskeys` keeps the operator actions, the operator log's binding and its storage prefix in a lookup private to the library, so the library offers them only through `createOperators`, and an application gives it no log.
 - The pipeline carries no fan-out cap. An application action that summarises many members or items prefers an answer one Durable Object can give, or caps how many objects one request reaches and says so when it was cut short.

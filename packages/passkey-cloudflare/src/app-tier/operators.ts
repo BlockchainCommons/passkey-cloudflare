@@ -169,8 +169,8 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
       `An app prefix is a lowercase letter, then lowercase letters, digits or hyphens: ${JSON.stringify(appPrefix)}`,
     );
   }
-  const actions = operatorInternals(passkeys);
-  const log = operatorLog(actions.operatorLog, actions.storagePrefix);
+  const internals = operatorInternals(passkeys);
+  const log = operatorLog(internals.operatorLog, internals.storagePrefix);
 
   /** Whether a name is in the application's own namespace, with a name after its prefix in the prefix's own pattern. */
   function isAppName(name: string): boolean {
@@ -268,7 +268,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
 
   /** What an operator sees of a member. */
   async function memberView(recordId: RecordId): Promise<MemberView> {
-    return { recordId, summary: await actions.recordSummary(recordId), entries: await log().listFor(recordId) };
+    return { recordId, summary: await internals.recordSummary(recordId), entries: await log().listFor(recordId) };
   }
 
   /** A record as an action's target. */
@@ -280,7 +280,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
   async function recordById(recordId: unknown): Promise<Targeted<"record"> | null> {
     if (!isRecordId(recordId)) return null;
     try {
-      await actions.recordSummary(recordId);
+      await internals.recordSummary(recordId);
       return theRecord(recordId);
     } catch (e) {
       if (e instanceof PasskeyError && e.code === "not-found") return null;
@@ -320,7 +320,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
         action: "create-rebind-link",
         target: () => recordById(recordId),
         act: async (found): Promise<MemberActed & { link: string }> => {
-          const link = await actions.createRebindLink(ctx, member(found));
+          const link = await internals.createRebindLink(ctx, member(found));
           return { link, member: await memberView(member(found)) };
         },
       });
@@ -331,7 +331,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
         action: "suspend",
         target: () => recordById(recordId),
         act: async (found): Promise<MemberActed> => {
-          await actions.suspend(ctx, member(found));
+          await internals.suspend(ctx, member(found));
           return { member: await memberView(member(found)) };
         },
       });
@@ -342,7 +342,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
         action: "resume",
         target: () => recordById(recordId),
         act: async (found): Promise<MemberActed> => {
-          await actions.resume(member(found));
+          await internals.resume(member(found));
           return { member: await memberView(member(found)) };
         },
       });
@@ -356,7 +356,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
         // An operator is taken off the role before they can be removed.
         check: async (found) => ((await roles.isOperator(member(found))) ? "operator-record" : null),
         act: async (found): Promise<MemberActed> => {
-          await actions.remove(ctx, member(found));
+          await internals.remove(ctx, member(found));
           // Removal retires the name the record holds, unless it was allowed again before.
           const memberName = await passkeys.memberName(member(found));
           const retired = memberName !== null && (await passkeys.isRetiredMemberName(memberName));
@@ -373,7 +373,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
         check: async () => ((await passkeys.isRetiredMemberName(memberName)) ? null : "name-not-retired"),
         act: async (found) => {
           // The name can stop being retired between the check and here; the entry then stands for an undone action.
-          if (!(await actions.allowRetiredMemberName(memberName))) return refuseAction("name-not-retired");
+          if (!(await internals.allowRetiredMemberName(memberName))) return refuseAction("name-not-retired");
           return { member: { ...(await memberView(member(found))), retired: false } } satisfies MemberActed;
         },
       });
@@ -388,7 +388,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
     memberNames(sessionValue: string | null | undefined, ctx: RequestContext) {
       return run(sessionValue, ctx, {
         unlogged: "tier-0",
-        read: (): Promise<ListedMember[]> => actions.memberNames(),
+        read: (): Promise<ListedMember[]> => internals.memberNames(),
       });
     },
 

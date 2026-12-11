@@ -2,10 +2,11 @@ import type { RecordSummary } from "../identity/record.ts";
 import type { RecordId } from "../identity/secrets.ts";
 import type { RequestContext } from "../passkeys.ts";
 import type { OperatorLog } from "./operator-log.ts";
+import type { ListedMember } from "./operators.ts";
 
 // The operator actions, kept off the `Passkeys` an application holds, so the
-// operator pipeline (`createOperators`) is the only way to reach them and
-// nothing is done without its log entry (ADR 0011). `createPasskeys` puts its
+// library offers them only through the operator pipeline (`createOperators`)
+// and nothing it offers is done without a log entry (ADR 0011). `createPasskeys` puts its
 // internals here when it builds its object, and `createOperators` reads them.
 // This file is in none of the package's `exports` entries, so an application
 // cannot import it. A hidden symbol property would not do: any code can list
@@ -25,7 +26,7 @@ export interface OperatorInternals {
    * the deployment. A name claimed by a registration that has not completed is
    * listed too; `recordSummary` of its record answers `not-found`.
    */
-  memberNames(): Promise<{ memberName: string; recordId: RecordId; retired: boolean }[]>;
+  memberNames(): Promise<ListedMember[]>;
   /**
    * Let anyone register a retired member name again, on a new record; the
    * removed record stays removed. Answers the removed record, or null when

@@ -1059,7 +1059,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
     storagePrefix: config.storagePrefix,
     operatorLog: bindings.OPERATOR_LOG,
 
-    async memberNames(): Promise<{ memberName: string; recordId: RecordId; retired: boolean }[]> {
+    async memberNames() {
       return (await names().list()).map(({ name, recordId, retired }) => ({ memberName: name, recordId, retired }));
     },
 
