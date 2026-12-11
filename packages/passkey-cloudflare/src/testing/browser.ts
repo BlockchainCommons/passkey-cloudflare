@@ -9,9 +9,10 @@ import type { SoftwareAuthenticator, Tamper } from "./authenticator.ts";
 
 // A browser as an app's tests drive one, against anything that answers
 // requests: the app in the Workers runtime, or a deployed Worker over the
-// network. It knows no app's routes: each app builds its own ceremonies on it
-// (ADR 0006). Node loads this file through the demo's measurement scripts, so
-// it imports nothing Workers-only and keeps to TypeScript that Node can strip.
+// network. It knows no app's routes, which are the application's (ADR 0006),
+// so each app builds its own ceremonies on it. Node loads this file through
+// the demo's measurement scripts, so it imports nothing Workers-only and keeps
+// to TypeScript that Node can strip.
 
 /** Where a browser sends its requests. */
 export interface Target {
