@@ -5,6 +5,7 @@ import { providerName } from "./app-tier/aaguid-names.ts";
 import { credentialLabels, parseLabel, randomLabel } from "./app-tier/labels.ts";
 import { memberNameRegistry } from "./app-tier/member-names.ts";
 import { missingSourceWarning } from "./app-tier/missing-source-warning.ts";
+import { keepOperatorInternals } from "./app-tier/operator-access.ts";
 import { isValidMemberName, memberNameKey } from "./member-name-rules.ts";
 import { DEFAULT_RATE_LIMITS, rateLimiters, type Limit, type RateLimits } from "./app-tier/rate-limit.ts";
 import type { CredentialPublicKey } from "./cose-key.ts";
@@ -504,10 +505,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
     };
   }
 
-  return {
-    /** The prefix on every Durable Object instance name these passkeys address, so stores beside them use the same. */
-    storagePrefix: config.storagePrefix,
-
+  const passkeys = {
     context(request: Request): RequestContext {
       const now = clock();
       return {
@@ -986,57 +984,9 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       return isValidMemberName(memberName) ? names().resolve(memberName) : null;
     },
 
-    /**
-     * Every member name that resolves to a record, retired names included, in
-     * name order, with the record and whether the name is retired. It reads the
-     * whole name registry in one call, with no paging, so its answer grows with
-     * the deployment. A name claimed by a registration that has not completed is
-     * listed too; `recordSummary` of its record answers `not-found`.
-     */
-    async memberNames(): Promise<{ memberName: string; recordId: RecordId; retired: boolean }[]> {
-      return (await names().list()).map(({ name, recordId, retired }) => ({ memberName: name, recordId, retired }));
-    },
-
     /** Whether a member name was retired when its member was removed. */
     async isRetiredMemberName(memberName: string): Promise<boolean> {
       return isValidMemberName(memberName) && names().isRetired(memberName);
-    },
-
-    /**
-     * Let anyone register a retired member name again, on a new record; the
-     * removed record stays removed. Answers the removed record, or null when
-     * the name is not retired. Who may do this is the application's decision.
-     */
-    async allowRetiredMemberName(memberName: string): Promise<RecordId | null> {
-      return isValidMemberName(memberName) ? names().allowRetired(memberName) : null;
-    },
-
-    /**
-     * Create a single-use, expiring rebind link value for a record. Who may do
-     * this is the application's decision.
-     */
-    async createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<string> {
-      const token = await mintRebindToken(recordId);
-      const done = await record(recordId).createRebindToken(token.tokenHash, ctx.now);
-      if (!done.ok) throw new PasskeyError("not-found");
-      return token.value;
-    },
-
-    /**
-     * A record's state and counts, read without the member's session. Who may
-     * call this is the application's decision.
-     *
-     * It returns counts and state only, to keep small what an operator sees day
-     * to day. The device detail (passkey providers, last use, session browsers)
-     * still exists in storage, so this is no privacy guarantee against an
-     * operator, who runs the deployment and can read its storage directly. A
-     * member's privacy from an operator rests on trusting the operator, not on
-     * the software.
-     */
-    async recordSummary(recordId: RecordId): Promise<RecordSummary> {
-      const summary = await record(recordId).summary(clock());
-      if (!summary) throw new PasskeyError("not-found");
-      return summary;
     },
 
     /**
@@ -1095,31 +1045,6 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       });
     },
 
-    /** Suspend a principal: its sessions end now and its logins are refused. */
-    async suspend(ctx: RequestContext, recordId: RecordId): Promise<void> {
-      const done = await record(recordId).suspend(ctx.now);
-      if (!done.ok) throw new PasskeyError("not-found");
-      await revoked({ reason: "suspension", recordId, sessionIds: done.sessionIds });
-    },
-
-    /**
-     * Remove a principal, for good: its sessions end now, every ceremony is
-     * refused, and its member name is retired. Removing it again retires a
-     * name that a failed earlier removal left unretired.
-     */
-    async remove(ctx: RequestContext, recordId: RecordId): Promise<void> {
-      const done = await record(recordId).remove(ctx.now);
-      if (!done.ok) throw new PasskeyError("not-found");
-      await revoked({ reason: "removal", recordId, sessionIds: done.sessionIds });
-      await names().retire(recordId, ctx.now);
-    },
-
-    /** Lift a suspension. A removed principal stays removed. */
-    async resume(recordId: RecordId): Promise<void> {
-      const done = await record(recordId).resume();
-      if (!done.ok) throw new PasskeyError("not-found");
-    },
-
     /** The principal a session value proves, checked against its record on every call. */
     async authenticate(sessionValue: string | null | undefined): Promise<Principal | null> {
       const parsed = await parseRecordToken(sessionValue);
@@ -1127,6 +1052,53 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       return record(parsed.recordId).authenticate(parsed.tokenHash, clock());
     },
   };
+
+  // The operator actions stay off the object an application holds; only
+  // `createOperators` reaches them, so each runs behind its log entry (ADR 0011).
+  keepOperatorInternals(passkeys, {
+    storagePrefix: config.storagePrefix,
+    operatorLog: bindings.OPERATOR_LOG,
+
+    async memberNames(): Promise<{ memberName: string; recordId: RecordId; retired: boolean }[]> {
+      return (await names().list()).map(({ name, recordId, retired }) => ({ memberName: name, recordId, retired }));
+    },
+
+    async allowRetiredMemberName(memberName: string): Promise<RecordId | null> {
+      return isValidMemberName(memberName) ? names().allowRetired(memberName) : null;
+    },
+
+    async createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<string> {
+      const token = await mintRebindToken(recordId);
+      const done = await record(recordId).createRebindToken(token.tokenHash, ctx.now);
+      if (!done.ok) throw new PasskeyError("not-found");
+      return token.value;
+    },
+
+    async recordSummary(recordId: RecordId): Promise<RecordSummary> {
+      const summary = await record(recordId).summary(clock());
+      if (!summary) throw new PasskeyError("not-found");
+      return summary;
+    },
+
+    async suspend(ctx: RequestContext, recordId: RecordId): Promise<void> {
+      const done = await record(recordId).suspend(ctx.now);
+      if (!done.ok) throw new PasskeyError("not-found");
+      await revoked({ reason: "suspension", recordId, sessionIds: done.sessionIds });
+    },
+
+    async remove(ctx: RequestContext, recordId: RecordId): Promise<void> {
+      const done = await record(recordId).remove(ctx.now);
+      if (!done.ok) throw new PasskeyError("not-found");
+      await revoked({ reason: "removal", recordId, sessionIds: done.sessionIds });
+      await names().retire(recordId, ctx.now);
+    },
+
+    async resume(recordId: RecordId): Promise<void> {
+      const done = await record(recordId).resume();
+      if (!done.ok) throw new PasskeyError("not-found");
+    },
+  });
+  return passkeys;
 }
 
 export type Passkeys = ReturnType<typeof createPasskeys>;

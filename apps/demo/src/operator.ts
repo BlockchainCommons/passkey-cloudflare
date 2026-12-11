@@ -56,14 +56,9 @@ function answered<Result>(
   return error(...REFUSED[outcome.refusal]);
 }
 
-/** The library's operator actions for one request, with this app's roles and log. */
+/** The library's operator actions for one request, with this app's roles. */
 function operatorsFor(roles: OperatorRolesFor, call: Call) {
-  return createOperators({
-    passkeys: call.passkeys,
-    roles: roles(call),
-    log: call.env.OPERATOR_LOG,
-    appPrefix: "demo",
-  });
+  return createOperators({ passkeys: call.passkeys, roles: roles(call), appPrefix: "demo" });
 }
 
 /** An operator action's answer, with `ok` and the member as it now stands. */

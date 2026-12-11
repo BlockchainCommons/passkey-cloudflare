@@ -29,15 +29,18 @@ async function deployment() {
   // A registration counts as a fresh step-up; let every one go stale, then step up the operator alone.
   now += 11 * 60 * 1000;
   await operator.stepUp();
-  const passkeys = createPasskeys(env, {
-    rp: { id: env.RP_ID, name: env.RP_NAME, origin: env.ORIGIN },
-    refusalFloorMs: 0,
-    storagePrefix: app.storagePrefix,
-    clock: () => now,
-  });
+  /** The library on this app's storage, as the app builds it, on `bindings`. */
+  const passkeysOn = (bindings: typeof env) =>
+    createPasskeys(bindings, {
+      rp: { id: env.RP_ID, name: env.RP_NAME, origin: env.ORIGIN },
+      refusalFloorMs: 0,
+      storagePrefix: app.storagePrefix,
+      clock: () => now,
+    });
+  const passkeys = passkeysOn(env);
   const log = operatorLog(env.OPERATOR_LOG, app.storagePrefix);
   const roles = { isOperator: async (recordId: RecordId) => recordId === operatorId || recordId === unsteppedId };
-  const operators = createOperators({ passkeys, roles, log: env.OPERATOR_LOG, appPrefix: "forge" });
+  const operators = createOperators({ passkeys, roles, appPrefix: "forge" });
   /** The request context for one browser's request, as the app would build it. */
   const ctx = (browser: Browser) =>
     passkeys.context(
@@ -51,6 +54,7 @@ async function deployment() {
     personName,
     personId,
     passkeys,
+    passkeysOn,
     roles,
     operators,
     log,
@@ -128,13 +132,9 @@ describe("an app's own operator action", () => {
   });
 
   it("does not run its work when its entry cannot be written", async () => {
-    const { operator, personId, passkeys, roles, log, ctx } = await deployment();
-    const operators = createOperators({
-      passkeys,
-      roles,
-      log: rejecting(env.OPERATOR_LOG, "append"),
-      appPrefix: "forge",
-    });
+    const { operator, personId, passkeysOn, roles, log, ctx } = await deployment();
+    const passkeys = passkeysOn({ ...env, OPERATOR_LOG: rejecting(env.OPERATOR_LOG, "append") });
+    const operators = createOperators({ passkeys, roles, appPrefix: "forge" });
     let worked = 0;
 
     const outcome = operators.run(operator.session, ctx(operator), {
@@ -280,11 +280,10 @@ describe("an app's own operator action", () => {
   it("refuses an app prefix that is not a short lowercase name", async () => {
     const { passkeys } = await deployment();
     const roles = { isOperator: async () => false };
-    const log = env.OPERATOR_LOG;
     for (const appPrefix of ["", "Forge", "forge:", "for ge", "1forge"]) {
-      expect(() => createOperators({ passkeys, roles, log, appPrefix }), JSON.stringify(appPrefix)).toThrow(/prefix/);
+      expect(() => createOperators({ passkeys, roles, appPrefix }), JSON.stringify(appPrefix)).toThrow(/prefix/);
     }
-    expect(() => createOperators({ passkeys, roles, log, appPrefix: "my-forge2" })).not.toThrow();
+    expect(() => createOperators({ passkeys, roles, appPrefix: "my-forge2" })).not.toThrow();
   });
 });
 
@@ -318,5 +317,55 @@ describe("a declared unlogged operator read", () => {
     expect((await operators.memberNames(operator.session, ctx(operator))).ok).toBe(true);
     expect(await operators.logEntries(operator.session, ctx(operator))).toEqual({ ok: true, value: [] });
     expect(await log().list()).toEqual([]);
+  });
+});
+
+describe("the operator actions", () => {
+  /** The names an app could otherwise reach an operator action or its storage through, past the pipeline. */
+  const OPERATOR_INTERNALS = [
+    "suspend",
+    "remove",
+    "resume",
+    "createRebindLink",
+    "recordSummary",
+    "memberNames",
+    "allowRetiredMemberName",
+    "storagePrefix",
+  ];
+
+  it("are not on the passkeys an app holds, so only the pipeline reaches them", () => {
+    const passkeys = createPasskeys(env, {
+      rp: { id: env.RP_ID, name: env.RP_NAME, origin: env.ORIGIN },
+      refusalFloorMs: 0,
+      storagePrefix: crypto.randomUUID(),
+    });
+
+    for (const name of OPERATOR_INTERNALS) expect(name in passkeys, name).toBe(false);
+    void (() => {
+      // @ts-expect-error Suspending a member is an operator action.
+      void passkeys.suspend;
+      // @ts-expect-error Removing a member is an operator action.
+      void passkeys.remove;
+      // @ts-expect-error Resuming a member is an operator action.
+      void passkeys.resume;
+      // @ts-expect-error A rebind link is an operator action.
+      void passkeys.createRebindLink;
+      // @ts-expect-error A member's state and counts are an operator's logged lookup.
+      void passkeys.recordSummary;
+      // @ts-expect-error The list of every member name is an operator read.
+      void passkeys.memberNames;
+      // @ts-expect-error Allowing a retired name again is an operator action.
+      void passkeys.allowRetiredMemberName;
+      // @ts-expect-error The storage prefix stays inside the library.
+      void passkeys.storagePrefix;
+    });
+  });
+
+  it("refuse passkeys that createPasskeys did not build", async () => {
+    const { passkeys, roles } = await deployment();
+    const copied = { ...passkeys };
+
+    expect(() => createOperators({ passkeys: copied, roles, appPrefix: "forge" })).toThrow(TypeError);
+    expect(() => createOperators({ passkeys: copied, roles, appPrefix: "forge" })).toThrow(/createPasskeys/);
   });
 });
