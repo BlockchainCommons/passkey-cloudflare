@@ -5,6 +5,7 @@ export {
   MAX_SESSION_LIFETIME_MS,
   REBIND_LINK_LIFETIME_MS,
   SESSION_LIFETIME_MS,
+  STEP_UP_WINDOW_MS,
   type Principal,
   type RecordCause,
   type RecordSummary,

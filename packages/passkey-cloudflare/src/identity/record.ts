@@ -23,6 +23,11 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const SESSION_LIFETIME_MS = 7 * DAY_MS;
 /** The longest lifetime an app may set for its sessions. */
 export const MAX_SESSION_LIFETIME_MS = 30 * DAY_MS;
+/**
+ * How long a step-up lasts: a gated action is allowed for this long after the
+ * session's last step-up ceremony. An app that steps up ahead of a gated
+ * action can time it from this. A change to it is listed in the changelog.
+ */
 export const STEP_UP_WINDOW_MS = 10 * 60 * 1000;
 export const RECOVERY_ATTEMPTS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60 * 1000;

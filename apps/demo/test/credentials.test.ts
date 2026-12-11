@@ -1,5 +1,11 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { coseKeyToJwk, credentialLabels, type CredentialPublicKey, type RecordId } from "passkey-cloudflare";
+import {
+  coseKeyToJwk,
+  credentialLabels,
+  STEP_UP_WINDOW_MS,
+  type CredentialPublicKey,
+  type RecordId,
+} from "passkey-cloudflare";
 import type { StoredCredential } from "passkey-cloudflare/testing";
 import { seedBip39, seedWords } from "passkey-cloudflare/gordian";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -66,6 +72,7 @@ describe("step-up", () => {
     expect((await browser.post("/me/credentials/enrol/options")).status).toBe(200);
     now = steppedUp + 10 * MINUTE + 1;
     expect((await browser.post("/me/credentials/enrol/options")).status).toBe(403);
+    expect(STEP_UP_WINDOW_MS).toBe(10 * MINUTE);
   });
 
   it("belongs to the session that performed it", async () => {

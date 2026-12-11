@@ -54,7 +54,11 @@ import { CeremonyRefusal, uniformRefusal, type Ceremony } from "./refusal.ts";
 
 export interface PasskeyConfig {
   rp: RelyingParty;
-  /** Minimum time before any ceremony refusal is returned, in milliseconds. */
+  /**
+   * Minimum time before any ceremony refusal is returned, in milliseconds: a
+   * finite number, at least 0. There is no default; each deployment measures
+   * its own (docs/refusal-floor.md).
+   */
   refusalFloorMs: number;
   /** Source of the current time. Defaults to `Date.now`. */
   clock?: () => number;
@@ -222,6 +226,13 @@ function approvalChallengeHash(sessionId: string, digest: string): Promise<strin
 
 export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig) {
   const clock = config.clock ?? Date.now;
+  const refusalFloorMs: unknown = config.refusalFloorMs;
+  if (typeof refusalFloorMs !== "number" || !Number.isFinite(refusalFloorMs) || refusalFloorMs < 0) {
+    throw new RangeError(
+      `refusalFloorMs must be a finite number of milliseconds, at least 0, not ${String(refusalFloorMs)}: ` +
+        `measure each deployment's floor (docs/refusal-floor.md)`,
+    );
+  }
   const sessionLifetimeMs = config.sessionLifetimeMs ?? SESSION_LIFETIME_MS;
   const lifetimeAllowed = sessionLifetimeMs > 0 && sessionLifetimeMs <= MAX_SESSION_LIFETIME_MS;
   if (!Number.isSafeInteger(sessionLifetimeMs) || !lifetimeAllowed) {
