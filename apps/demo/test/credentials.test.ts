@@ -72,6 +72,9 @@ describe("step-up", () => {
     expect((await browser.post("/me/credentials/enrol/options")).status).toBe(200);
     now = steppedUp + 10 * MINUTE + 1;
     expect((await browser.post("/me/credentials/enrol/options")).status).toBe(403);
+  });
+
+  it("is exported as the ten minutes it lasts", () => {
     expect(STEP_UP_WINDOW_MS).toBe(10 * MINUTE);
   });
 
