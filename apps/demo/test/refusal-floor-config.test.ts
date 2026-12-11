@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { createPasskeys } from "passkey-cloudflare";
+import { testApp } from "./harness.ts";
 
 const configured = (refusalFloorMs: unknown) => () =>
   createPasskeys(env, {
@@ -25,5 +26,14 @@ describe("the refusal floor", () => {
     ["a measured floor", 1050],
   ])("can be configured as %s", (_, refusalFloorMs) => {
     expect(configured(refusalFloorMs)).not.toThrow();
+  });
+
+  it.each([
+    ["empty", ""],
+    ["blank", "  "],
+  ])("is refused by the demo when its var is %s, not read as 0", async (_, REFUSAL_FLOOR_MS) => {
+    const app = testApp({ vars: { REFUSAL_FLOOR_MS } });
+
+    await expect(app.fetch(new Request("https://example.com/me"))).rejects.toThrow(/refusalFloorMs/);
   });
 });

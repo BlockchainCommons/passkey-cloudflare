@@ -248,13 +248,22 @@ export const OWN_SESSION_ROUTES: readonly string[] = POST_ROUTES.filter((path) =
 /** The paths the app answers a GET or HEAD on, each a read route. */
 export const GET_ROUTES: readonly string[] = Object.keys(ROUTE_TABLE.GET);
 
+/**
+ * The refusal floor from its var. `Number` reads an empty or blank string as
+ * 0, which would turn the floor off with no error, so a blank var gives NaN
+ * and `createPasskeys` refuses it, as it refuses an unset one.
+ */
+function refusalFloorFromVar(value: string | undefined): number {
+  return value?.trim() ? Number(value) : NaN;
+}
+
 export function createApp(options: AppOptions = {}) {
   const table = routes(options.operatorRoles ?? operatorRolesFromSecret);
   return {
     async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
       const passkeys = createPasskeys(env, {
         rp: { id: env.RP_ID, name: env.RP_NAME, origin: env.ORIGIN },
-        refusalFloorMs: Number(env.REFUSAL_FLOOR_MS),
+        refusalFloorMs: refusalFloorFromVar(env.REFUSAL_FLOOR_MS),
         clock: options.clock,
         sessionLifetimeMs: options.sessionLifetimeMs,
         onRevoke: options.onRevoke,
