@@ -4,10 +4,9 @@ import { CHALLENGE_LIFETIME_MS, challengeStores } from "./app-tier/challenges.ts
 import { providerName } from "./app-tier/aaguid-names.ts";
 import { credentialLabels, parseLabel, randomLabel } from "./app-tier/labels.ts";
 import { memberNameRegistry } from "./app-tier/member-names.ts";
-import { missingSourceWarning } from "./app-tier/missing-source-warning.ts";
 import { keepOperatorInternals } from "./app-tier/operator-access.ts";
 import { isValidMemberName, memberNameKey } from "./member-name-rules.ts";
-import { DEFAULT_RATE_LIMITS, rateLimiters, type Limit, type RateLimits } from "./app-tier/rate-limit.ts";
+import { DEFAULT_RATE_LIMITS, rateLimiters, type RateLimits } from "./app-tier/rate-limit.ts";
 import type { CredentialPublicKey } from "./cose-key.ts";
 import { credentialBinding } from "./credential-binding.ts";
 import type { CeremonyFailure } from "./failures.ts";
@@ -47,7 +46,9 @@ import {
   verifyRegistration,
   type RelyingParty,
 } from "./identity/webauthn.ts";
-import { CeremonyRefusal, uniformRefusal, type Ceremony } from "./refusal.ts";
+import { PasskeyError } from "./passkey-error.ts";
+import { REFUSAL_POLICY, refusalRunner, type Trail } from "./refusal-policy.ts";
+import { CeremonyRefusal, type Ceremony } from "./refusal.ts";
 
 // The ceremonies, composed from the identity layer (records, credential index,
 // verification) and the application-tier building blocks (challenges, member
@@ -112,19 +113,7 @@ export interface RequestContext {
 
 export type CeremonyOutcome<T> = { ok: true; value: T } | { ok: false; response: Response };
 
-/** A refusal that is not a ceremony refusal, and may say why. */
-export type PasskeyErrorCode =
-  | "not-logged-in"
-  | "step-up-required"
-  | "not-found"
-  | "last-credential"
-  | "member-name-unavailable";
-
-export class PasskeyError extends Error {
-  constructor(readonly code: PasskeyErrorCode) {
-    super(code);
-  }
-}
+export { PasskeyError, type PasskeyErrorCode } from "./passkey-error.ts";
 
 function isSessionCause(cause: string): cause is SessionCause {
   return cause === "not-logged-in" || cause === "step-up-required";
@@ -133,12 +122,6 @@ function isSessionCause(cause: string): cause is SessionCause {
 /** The name a passkey is saved under in a password manager. */
 function passkeyName(memberName: string, label: string): string {
   return `${memberName} (${label})`;
-}
-const ANONYMOUS_CEREMONIES = new Set<Ceremony>(["register", "login", "recover", "rebind"]);
-
-/** What a running ceremony has learned: the record a refusal is recorded on, once known. */
-interface Trail {
-  recordId?: RecordId;
 }
 
 export interface CredentialListing {
@@ -258,11 +241,6 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
   const limiter = rateLimiters(bindings.RATE_LIMITS, config.storagePrefix);
   const bindNewCredential = credentialBinding({ index, labels, rpId: config.rp.id });
 
-  /** Count a hit against a rate-limit bucket; refuse the ceremony if it is full. */
-  async function throttle(bucket: string, limit: Limit, now: number) {
-    if (!(await limiter(bucket).hit(limit, now))) throw new CeremonyRefusal("rate-limited");
-  }
-
   /**
    * Refuse the ceremony if the deployment's credentials were made for another
    * RP ID: none of them can work under this one, and the operator needs to be
@@ -284,26 +262,10 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
   }
 
   /**
-   * Whether the request has a source address. When it has none, every
-   * per-source limit would be shared by every caller, so the request is to be
-   * refused; the first such request on each isolate logs why.
-   */
-  function sourceKnown(ctx: RequestContext, ceremony: Ceremony): boolean {
-    if (ctx.sourceIp) return true;
-    if (!missingSourceWarning.logged) {
-      missingSourceWarning.logged = true;
-      console.error(
-        `passkey ${ceremony} refused: the request has no source address, so every ceremony and options request is refused; set sourceOf in the passkey config to read it`,
-      );
-    }
-    return false;
-  }
-
-  /**
    * Record a refused ceremony's cause, on the record once `trail` names one,
    * otherwise globally. A failure to record is logged, never thrown.
    */
-  async function recordFailure(trail: Trail, failure: CeremonyFailure) {
+  async function recordRefusal(trail: Trail, failure: CeremonyFailure) {
     try {
       if (trail.recordId) await record(trail.recordId).recordFailure(failure);
       else await failures().record(failure);
@@ -312,87 +274,15 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
     }
   }
 
-  /**
-   * Issue a ceremony's options, within a per-source limit when given one.
-   * Past the limit, the uniform refusal, unrecorded: options are what a flood
-   * hits first, and recording each would add a write per flood request. With
-   * no source address, the uniform refusal, unrecorded too, since every
-   * request on such a deployment is refused the same way. Any
-   * unexpected error is recorded as `options-internal-error` (on the record
-   * once `run` has named one in `trail`) and becomes the uniform refusal too,
-   * no sooner than the refusal floor. A PasskeyError passes through.
-   */
-  async function issueOptions<T>(
-    ctx: RequestContext,
-    ceremony: Ceremony,
-    sourceLimit: { bucket: string; limit: Limit } | null,
-    run: (trail: Trail) => Promise<T>,
-  ): Promise<CeremonyOutcome<T>> {
-    if (!sourceKnown(ctx, ceremony)) {
-      return { ok: false, response: await uniformRefusal(ctx.startedAt, config.refusalFloorMs) };
-    }
-    const sourceHash = await sha256Hex(`source:${ctx.sourceIp}`);
-    const trail: Trail = {};
-    try {
-      // Not `throttle`, whose refusal would be recorded below.
-      if (sourceLimit && !(await limiter(`${sourceLimit.bucket}:${sourceHash}`).hit(sourceLimit.limit, ctx.now))) {
-        return { ok: false, response: await uniformRefusal(ctx.startedAt, config.refusalFloorMs) };
-      }
-      return { ok: true, value: await run(trail) };
-    } catch (error) {
-      if (error instanceof PasskeyError) throw error;
-      console.error(`passkey ${ceremony} options failed; refusing them`, error);
-    }
-    await recordFailure(trail, { ceremony, cause: "options-internal-error", at: ctx.now, sourceHash });
-    return { ok: false, response: await uniformRefusal(ctx.startedAt, config.refusalFloorMs) };
-  }
-
-  /**
-   * Run a ceremony within its throttles. Any refusal, and any unexpected
-   * error, is recorded with its cause (on the record once the ceremony has
-   * named one in `trail`, otherwise globally) and becomes the one uniform
-   * response, returned no sooner than the refusal floor. A PasskeyError, which
-   * is meant to tell the person why, passes through.
-   */
-  async function runCeremony<T>(
-    ctx: RequestContext,
-    ceremony: Ceremony,
-    run: (trail: Trail, sourceHash: string) => Promise<T>,
-  ): Promise<CeremonyOutcome<T>> {
-    // With no source address, the hash of an empty one, which the refusal is recorded under.
-    const sourceHash = await sha256Hex(`source:${ctx.sourceIp ?? ""}`);
-    const trail: Trail = {};
-    let cause: string;
-    try {
-      // Before any Durable Object call, since every per-source throttle needs the source.
-      if (!sourceKnown(ctx, ceremony)) throw new CeremonyRefusal("source-unknown");
-      // First of the calls, so that a ceremony refused for its RP ID writes nothing but its failure.
-      await checkRelyingParty(ceremony);
-      await throttle(`ceremony:${sourceHash}`, limits.ceremonyPerSource, ctx.now);
-      if (ANONYMOUS_CEREMONIES.has(ceremony)) await throttle("ceremony:global", limits.ceremonyGlobal, ctx.now);
-      if (ceremony === "recover") await throttle(`recover:${sourceHash}`, limits.recoverPerSource, ctx.now);
-      return { ok: true, value: await run(trail, sourceHash) };
-    } catch (error) {
-      if (error instanceof PasskeyError) throw error;
-      if (error instanceof CeremonyRefusal) {
-        cause = error.reason;
-      } else {
-        console.error(`passkey ${ceremony} failed; refusing it`, error);
-        cause = "internal-error";
-      }
-    }
-    await recordFailure(trail, { ceremony, cause, at: ctx.now, sourceHash });
-    return { ok: false, response: await uniformRefusal(ctx.startedAt, config.refusalFloorMs) };
-  }
-
-  /** Issue options for an anonymous ceremony, within the per-source limit. */
-  function anonymousOptions<T>(
-    ctx: RequestContext,
-    ceremony: Ceremony,
-    issue: () => Promise<T>,
-  ): Promise<CeremonyOutcome<T>> {
-    return issueOptions(ctx, ceremony, { bucket: "options", limit: limits.optionsPerSource }, issue);
-  }
+  const runStep = refusalRunner({
+    sha256Hex,
+    limiter,
+    limits,
+    checkRelyingParty,
+    recordFailure: recordRefusal,
+    refusalFloorMs: config.refusalFloorMs,
+  });
+  const { ceremonies, options, nameCheck } = REFUSAL_POLICY;
 
   /**
    * Free a member name left claimed by a registration that never completed:
@@ -526,9 +416,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
      * Past the limit, or on a server failure, the uniform refusal.
      */
     async checkMemberName(ctx: RequestContext, name: string): Promise<CeremonyOutcome<boolean>> {
-      return issueOptions(ctx, "register", { bucket: "name-check", limit: limits.nameCheckPerSource }, () =>
-        isMemberNameAvailable(name, ctx.now),
-      );
+      return runStep(ctx, nameCheck, () => isMemberNameAvailable(name, ctx.now));
     },
 
     async memberName(recordId: RecordId): Promise<string | null> {
@@ -537,7 +425,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Options for registering a member name, within the per-source limit. */
     async registrationOptions(ctx: RequestContext, typedName: string) {
-      return anonymousOptions(ctx, "register", async () => {
+      return runStep(ctx, options.register, async () => {
         if (!(await isMemberNameAvailable(typedName, ctx.now))) throw new PasskeyError("member-name-unavailable");
         const memberName = typedName.normalize("NFC");
         const label = randomLabel();
@@ -548,7 +436,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Complete registration: a new record, its first credential, recovery codes (with when they were issued) and a session. */
     async register(ctx: RequestContext, response: RegistrationResponseJSON) {
-      return runCeremony(ctx, "register", async () => {
+      return runStep(ctx, ceremonies.register, async () => {
         const { challenge, payload } = await consumeChallenge<{ memberName: string; label: string }>(
           "register",
           response,
@@ -584,7 +472,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Options for logging in, within the per-source limit. */
     async loginOptions(ctx: RequestContext) {
-      return anonymousOptions(ctx, "login", async () => {
+      return runStep(ctx, options.login, async () => {
         const challenge = await issueChallenge("login", {}, ctx.now);
         return requestOptions({ rp: config.rp, challenge });
       });
@@ -592,7 +480,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Complete a login with any of the site's passkeys, minting a session. */
     async login(ctx: RequestContext, response: AuthenticationResponseJSON) {
-      return runCeremony(ctx, "login", async (trail) => {
+      return runStep(ctx, ceremonies.login, async (trail) => {
         const { challenge } = await consumeChallenge("login", response, ctx.now);
         const assertion = await verifyKnownAssertion(trail, response, challenge);
         const session = await newSession(assertion.recordId, ctx, assertion.flags);
@@ -648,7 +536,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
     },
 
     async stepUpOptions(ctx: RequestContext, sessionValue: string | null | undefined) {
-      return issueOptions(ctx, "step-up", null, async (trail) => {
+      return runStep(ctx, options["step-up"], async (trail) => {
         const presented = await presentedSession(sessionValue);
         const found = await record(presented.recordId).credentialDescriptors(presented.tokenHash, ctx.now, "live");
         if (!found.ok) throw new PasskeyError(found.cause);
@@ -664,7 +552,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Prove control of one of the record's passkeys again, on this session. */
     async stepUp(ctx: RequestContext, sessionValue: string | null | undefined, response: AuthenticationResponseJSON) {
-      return runCeremony(ctx, "step-up", async (trail) => {
+      return runStep(ctx, ceremonies["step-up"], async (trail) => {
         // Gated here, before the challenge is consumed.
         const session = await liveSession(sessionValue, ctx.now);
         trail.recordId = session.recordId;
@@ -704,7 +592,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       if (credentialIds && credentialIds.length === 0) {
         throw new RangeError("an approval's credential list must name at least one credential");
       }
-      return issueOptions(ctx, "approve", null, async (trail) => {
+      return runStep(ctx, options.approve, async (trail) => {
         const presented = await presentedSession(sessionValue);
         const found = await record(presented.recordId).credentialDescriptors(presented.tokenHash, ctx.now, "live");
         if (!found.ok) throw new PasskeyError(found.cause);
@@ -740,7 +628,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       response: AuthenticationResponseJSON,
     ): Promise<CeremonyOutcome<Approval>> {
       const challengeText = checkedApprovalDigest(digest);
-      return runCeremony(ctx, "approve", async (trail) => {
+      return runStep(ctx, ceremonies.approve, async (trail) => {
         // Gated here, before the challenge is consumed.
         const session = await liveSession(sessionValue, ctx.now);
         trail.recordId = session.recordId;
@@ -782,7 +670,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
      * steers where the browser offers to save it.
      */
     async enrolOptions(ctx: RequestContext, sessionValue: string | null | undefined, hint?: PublicKeyCredentialHint) {
-      return issueOptions(ctx, "enrol", null, async (trail) => {
+      return runStep(ctx, options.enrol, async (trail) => {
         const presented = await presentedSession(sessionValue);
         // The record gates first, so that a refused session mints no label.
         const found = await record(presented.recordId).credentialDescriptors(
@@ -813,7 +701,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Add a passkey to the stepped-up session's record. Returns its label. */
     async enrol(ctx: RequestContext, sessionValue: string | null | undefined, response: RegistrationResponseJSON) {
-      return runCeremony(ctx, "enrol", async (trail) => {
+      return runStep(ctx, ceremonies.enrol, async (trail) => {
         // Gated here, before the challenge is consumed and the credential index written.
         const session = await liveSession(sessionValue, ctx.now);
         trail.recordId = session.recordId;
@@ -919,7 +807,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
      * nothing, as at registration.
      */
     async recoverOptions(ctx: RequestContext, memberName: string) {
-      return anonymousOptions(ctx, "recover", async () => {
+      return runStep(ctx, options.recover, async () => {
         if (!isValidMemberName(memberName)) throw new PasskeyError("not-found");
         const recordId = await names().resolve(memberName);
         const label = randomLabel();
@@ -934,7 +822,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
      * request. Returns how many unused recovery codes the record has left.
      */
     async recover(ctx: RequestContext, memberName: string, code: string, response: RegistrationResponseJSON) {
-      return runCeremony(ctx, "recover", async (trail, sourceHash) => {
+      return runStep(ctx, ceremonies.recover, async (trail, sourceHash) => {
         const { challenge, payload } = await consumeChallenge<{
           memberName: string;
           recordId: RecordId | null;
@@ -996,7 +884,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
      * given a second (ADR 0008).
      */
     async rebindOptions(ctx: RequestContext, link: string) {
-      return anonymousOptions(ctx, "rebind", async () => {
+      return runStep(ctx, options.rebind, async () => {
         const parsed = await parseRecordToken(typeof link === "string" ? link : "");
         const descriptors = parsed ? await record(parsed.recordId).rebindDescriptors(parsed.tokenHash, ctx.now) : null;
         const memberName = parsed && descriptors ? await names().nameOf(parsed.recordId) : null;
@@ -1014,7 +902,7 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
 
     /** Redeem a rebind link with a new passkey, minting a session. */
     async rebind(ctx: RequestContext, link: string, response: RegistrationResponseJSON) {
-      return runCeremony(ctx, "rebind", async (trail) => {
+      return runStep(ctx, ceremonies.rebind, async (trail) => {
         const { challenge, payload } = await consumeChallenge<{ recordId: RecordId; label: string }>(
           "rebind",
           response,

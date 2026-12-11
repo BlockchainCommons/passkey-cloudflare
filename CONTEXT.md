@@ -121,3 +121,6 @@ _Avoid_: error log, auth log
 **Uniform refusal**:
 The one response every ceremony that does not succeed ends in, sent no sooner than the refusal floor, whether the cause was a bad credential, a throttle or the server's own failure. Only the ceremony failure log tells the causes apart.
 _Avoid_: error, failure response
+
+**Refusal policy**:
+The throttles and checks a ceremony, options request or name check passes before its work runs, and which refusals are recorded, one row per step.

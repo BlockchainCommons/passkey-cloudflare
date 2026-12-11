@@ -11,3 +11,14 @@ export { labelDraws } from "../app-tier/label-draws.ts";
 export { relyingPartyMatches } from "../identity/relying-party-matches.ts";
 // Whether this isolate has logged a request with no source address, exported so a test can reset it.
 export { missingSourceWarning } from "../app-tier/missing-source-warning.ts";
+// The refusal policy, one row per ceremony step, and the runner that reads it, exported so a test can drive the runner with stub parts.
+export {
+  REFUSAL_POLICY,
+  refusalRunner,
+  type RefusalPolicyRow,
+  type RefusalRunnerParts,
+  type StepWork,
+  type Trail,
+} from "../refusal-policy.ts";
+// Every ceremony, and the refusal a step's work throws, for a test of the runner to name and throw.
+export { CEREMONIES, CeremonyRefusal } from "../refusal.ts";
