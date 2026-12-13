@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import * as root from "passkey-cloudflare";
+import * as stores from "passkey-cloudflare/testing/stores";
 import { DEFAULT_RATE_LIMITS, type RecordId } from "passkey-cloudflare";
 import {
   ceremonyFailures,
@@ -96,21 +97,10 @@ describe("storage prefix", () => {
 });
 
 describe("the store helpers", () => {
-  const STORE_HELPERS = [
-    "identityRecords",
-    "credentialIndex",
-    "memberNameRegistry",
-    "credentialLabels",
-    "challengeStores",
-    "rateLimiters",
-    "ceremonyFailures",
-    "operatorLog",
-    "prefixedInstance",
-    "prefixedName",
-  ];
-
   it("are exported for tests only, not from the package root", () => {
-    for (const name of STORE_HELPERS) expect(name in root, name).toBe(false);
+    const helpers = Object.keys(stores);
+    expect(helpers).toHaveLength(10);
+    for (const name of helpers) expect(name in root, name).toBe(false);
     void (() => {
       // @ts-expect-error A member's record is reached through createPasskeys and createOperators.
       void root.identityRecords;
