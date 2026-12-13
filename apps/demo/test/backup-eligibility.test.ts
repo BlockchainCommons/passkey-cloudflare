@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { identityRecords, type RecordId } from "passkey-cloudflare";
+import { type RecordId } from "passkey-cloudflare";
+import { identityRecords } from "passkey-cloudflare/testing/stores";
 import type { Tamper } from "passkey-cloudflare/testing";
 import { failuresOn } from "./failure-log.ts";
 import { refusal, testApp, uniqueName, type TestApp } from "./harness.ts";

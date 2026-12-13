@@ -1,11 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import {
-  coseKeyToJwk,
-  credentialLabels,
-  STEP_UP_WINDOW_MS,
-  type CredentialPublicKey,
-  type RecordId,
-} from "passkey-cloudflare";
+import { coseKeyToJwk, STEP_UP_WINDOW_MS, type CredentialPublicKey, type RecordId } from "passkey-cloudflare";
+import { credentialLabels } from "passkey-cloudflare/testing/stores";
 import type { StoredCredential } from "passkey-cloudflare/testing";
 import { seedBip39, seedWords } from "passkey-cloudflare/gordian";
 import { afterEach, describe, expect, it, vi } from "vitest";

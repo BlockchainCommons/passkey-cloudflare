@@ -1,11 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import {
-  credentialIndex,
-  credentialLabels,
-  identityRecords,
-  type CredentialLabels,
-  type RecordId,
-} from "passkey-cloudflare";
+import { type CredentialLabels, type RecordId } from "passkey-cloudflare";
+import { credentialIndex, credentialLabels, identityRecords } from "passkey-cloudflare/testing/stores";
 import { formatRecoveryCodes } from "passkey-cloudflare/browser";
 import { decodeTypedBytewords, encodeBytewords } from "passkey-cloudflare/gordian";
 import { afterEach, describe, expect, it, vi } from "vitest";

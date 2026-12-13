@@ -9,7 +9,8 @@
     "./browser": "./src/browser/index.ts",
     "./gordian": "./src/gordian/index.ts",
     "./ssh": "./src/ssh/index.ts",
-    "./testing": "./src/testing/index.ts"
+    "./testing": "./src/testing/index.ts",
+    "./testing/stores": "./src/testing/stores.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { credentialIndex, type CredentialIndex } from "passkey-cloudflare";
+import { type CredentialIndex } from "passkey-cloudflare";
+import { credentialIndex } from "passkey-cloudflare/testing/stores";
 import { relyingPartyMatches } from "passkey-cloudflare/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dumpDurableState } from "./durable-state.ts";

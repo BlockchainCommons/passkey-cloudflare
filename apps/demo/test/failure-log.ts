@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { ceremonyFailures, identityRecords, type RecordId } from "passkey-cloudflare";
+import { type RecordId } from "passkey-cloudflare";
+import { ceremonyFailures, identityRecords } from "passkey-cloudflare/testing/stores";
 import type { Browser } from "./harness.ts";
 
 /** Every failure recorded on one record, read from its own object in the storage of the app with this prefix. */

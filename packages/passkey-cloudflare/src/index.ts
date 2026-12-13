@@ -1,7 +1,6 @@
 // Identity layer
 export {
   IdentityRecord,
-  identityRecords,
   MAX_SESSION_LIFETIME_MS,
   REBIND_LINK_LIFETIME_MS,
   SESSION_LIFETIME_MS,
@@ -13,13 +12,13 @@ export {
   type SessionSummary,
 } from "./identity/record.ts";
 export { isRecordId, RECOVERY_CODE_COUNT, type RecordId } from "./identity/secrets.ts";
-export { CredentialIndex, credentialIndex } from "./identity/credential-index.ts";
+export { CredentialIndex } from "./identity/credential-index.ts";
 export { CEREMONY_POLICY, type RelyingParty } from "./identity/webauthn.ts";
 export { coseKeyToJwk, type CredentialJwk, type CredentialPublicKey } from "./cose-key.ts";
 
 // Application-tier building blocks
-export { ChallengeStore, challengeStores, CHALLENGE_LIFETIME_MS } from "./app-tier/challenges.ts";
-export { MemberNameRegistry, memberNameRegistry } from "./app-tier/member-names.ts";
+export { ChallengeStore, CHALLENGE_LIFETIME_MS } from "./app-tier/challenges.ts";
+export { MemberNameRegistry } from "./app-tier/member-names.ts";
 export {
   CAPITAL_NUDGE_MESSAGE,
   MEMBER_NAME_RULES,
@@ -27,12 +26,11 @@ export {
   memberNameKey,
   needsCapitalNudge,
 } from "./member-name-rules.ts";
-export { CredentialLabels, credentialLabels, parseLabel } from "./app-tier/labels.ts";
-export { RateLimiter, rateLimiters, DEFAULT_RATE_LIMITS, type Limit, type RateLimits } from "./app-tier/rate-limit.ts";
-export { CeremonyFailures, ceremonyFailures } from "./app-tier/ceremony-failures.ts";
+export { CredentialLabels, parseLabel } from "./app-tier/labels.ts";
+export { RateLimiter, DEFAULT_RATE_LIMITS, type Limit, type RateLimits } from "./app-tier/rate-limit.ts";
+export { CeremonyFailures } from "./app-tier/ceremony-failures.ts";
 export {
   OperatorLog,
-  operatorLog,
   type AppPrefixed,
   type BuiltInOperatorAction,
   type OperatorActionName,
@@ -68,9 +66,8 @@ export {
   type SessionTransport,
 } from "./http.ts";
 
-// The Durable Objects an application binds, and the prefix on their instance names
+// The Durable Objects an application binds
 export { PASSKEY_DURABLE_OBJECTS, type PasskeyBindings } from "./durable-objects.ts";
-export { prefixedInstance, prefixedName } from "./storage-prefix.ts";
 
 // Ceremonies
 export {

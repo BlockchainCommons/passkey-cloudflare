@@ -1,11 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import {
-  IdentityRecord,
-  identityRecords,
-  MemberNameRegistry,
-  memberNameRegistry,
-  type RecordId,
-} from "passkey-cloudflare";
+import { IdentityRecord, MemberNameRegistry, type RecordId } from "passkey-cloudflare";
+import { identityRecords, memberNameRegistry } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
 import { testApp, uniqueName } from "./harness.ts";
 

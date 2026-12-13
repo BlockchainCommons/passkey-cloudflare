@@ -2,11 +2,11 @@ import { env } from "cloudflare:test";
 import {
   createOperators,
   createPasskeys,
-  operatorLog,
   type LoggedOperatorAction,
   type OperatorLogEntry,
   type RecordId,
 } from "passkey-cloudflare";
+import { operatorLog } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
 import { rejecting } from "./failing-namespaces.ts";
 import { ORIGIN, testApp, uniqueName, type Browser } from "./harness.ts";

@@ -1,6 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { coseKeyToJwk, identityRecords, type RecordId } from "passkey-cloudflare";
+import { coseKeyToJwk, type RecordId } from "passkey-cloudflare";
+import { identityRecords } from "passkey-cloudflare/testing/stores";
 import { fromBase64Url, toBase64Url } from "passkey-cloudflare/browser";
 import { dumpDurableState, hex } from "./durable-state.ts";
 import { failuresOn } from "./failure-log.ts";

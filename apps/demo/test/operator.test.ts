@@ -2,12 +2,12 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import {
   coseKeyToJwk,
-  operatorLog,
   RECOVERY_CODE_COUNT,
   type OperatorLog,
   type RecordId,
   type RevocationEvent,
 } from "passkey-cloudflare";
+import { operatorLog } from "passkey-cloudflare/testing/stores";
 import { counting, rejecting } from "./failing-namespaces.ts";
 import { refusal, testApp, uniqueName, type Browser, type HarnessOptions, type TestApp } from "./harness.ts";
 

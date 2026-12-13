@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
-import { CHALLENGE_LIFETIME_MS as CHALLENGE_LIFETIME, memberNameKey, memberNameRegistry } from "passkey-cloudflare";
+import { CHALLENGE_LIFETIME_MS as CHALLENGE_LIFETIME, memberNameKey } from "passkey-cloudflare";
+import { memberNameRegistry } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
 import { testApp, uniqueName, type Browser } from "./harness.ts";
 
