@@ -10,7 +10,6 @@ import {
   findPasskey,
   formatRecoveryCodes,
   recoveryCodesHeader,
-  SECURITY_KEY,
   signalRevokedPasskey,
   usePasskey,
   type PublicKeyCredentialCreationOptionsJSON,
@@ -234,11 +233,11 @@ export class Flows {
     const revoked = await this.client.revoke(label);
     if (revoked.result === "only-passkey") return told("You cannot revoke your only passkey. Add another first.");
     if (revoked.result !== "ok") return notDone(revoked, "Could not revoke that passkey.");
-    const { passkeyName, provider } = revoked;
+    const { passkeyName, provider, securityKey } = revoked;
     // Where the password manager takes the signal it drops the passkey; the message covers those that do not,
     // and does not wait on it.
     void signalRevokedPasskey(revoked);
-    const holder = provider === SECURITY_KEY ? "your security key" : (provider ?? "your password manager");
+    const holder = provider ?? (securityKey ? "your security key" : "your password manager");
     return told(`Revoked ${label}. Delete '${passkeyName}' from ${holder} too; it no longer logs in.`);
   }
 

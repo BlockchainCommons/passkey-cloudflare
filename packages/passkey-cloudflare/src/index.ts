@@ -57,7 +57,6 @@ export {
 } from "./app-tier/operators.ts";
 export type { CeremonyFailure } from "./failures.ts";
 export { REFUSAL_BODY, REFUSAL_STATUS, type Ceremony } from "./refusal.ts";
-export { SECURITY_KEY } from "./security-key.ts";
 export {
   SESSION_COOKIE,
   clearedSessionCookie,

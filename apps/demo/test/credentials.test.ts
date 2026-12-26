@@ -4,11 +4,11 @@ import { credentialLabels } from "passkey-cloudflare/testing/stores";
 import type { StoredCredential } from "passkey-cloudflare/testing";
 import { seedBip39, seedWords } from "passkey-cloudflare/gordian";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { APPLE_PASSWORDS_AAGUID } from "./aaguids.ts";
 import { prepared, refusal, testApp, uniqueName } from "./harness.ts";
 import { PINNED_LABEL, PINNED_LABEL_BYTES, pinLabelDraws, savedLabel } from "./label-draws.ts";
 
 const MINUTE = 60 * 1000;
-const APPLE_PASSWORDS = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd";
 
 /** A record's labels, in the storage of the app with this prefix. */
 const labelsOf = (storagePrefix: string, recordId: string) =>
@@ -38,10 +38,6 @@ async function verifiesFor(listed: CredentialPublicKey, credential: StoredCreden
   const message = new TextEncoder().encode("signed by the passkey");
   const signature = await crypto.subtle.sign(params.sign, credential.privateKey, message);
   return crypto.subtle.verify(params.sign, key, signature, message);
-}
-
-function aaguidBytes(uuid: string): Uint8Array {
-  return new Uint8Array(uuid.replace(/-/g, "").match(/../g)!.map((h) => parseInt(h, 16)));
 }
 
 describe("step-up", () => {
@@ -105,7 +101,7 @@ describe("passkeys", () => {
   it("are listed with label, dates, password manager, sync status and public key", async () => {
     let now = Date.now();
     const app = testApp({ clock: () => now });
-    const browser = app.browser({ aaguid: aaguidBytes(APPLE_PASSWORDS), backupEligible: true });
+    const browser = app.browser({ aaguid: APPLE_PASSWORDS_AAGUID, backupEligible: true });
     await browser.register(uniqueName());
     const registeredAt = now;
     now += MINUTE;
@@ -120,6 +116,7 @@ describe("passkeys", () => {
         createdAt: registeredAt,
         lastUsedAt: registeredAt + MINUTE,
         provider: "Apple Passwords",
+        securityKey: false,
         backupEligible: true,
         backedUp: true,
         publicKey: { cose: expect.stringMatching(/^[A-Za-z0-9_-]+$/), algorithm: -7 },
@@ -171,34 +168,37 @@ describe("passkeys", () => {
     expect(credentials[0]).toMatchObject({ provider: null, backupEligible: false, lastUsedAt: null });
   });
 
-  it("on a security key that names no AAGUID are listed as held by a security key", async () => {
-    const browser = testApp().browser({ transports: ["usb"] });
-    await browser.register(uniqueName());
-
-    const { credentials } = await browser.json(browser.get("/me/credentials"));
-
-    expect(credentials[0]).toMatchObject({ provider: "Security key" });
-  });
-
-  it.each([[["internal"]], [["hybrid", "internal"]], [["usb", "internal"]], [[]]])(
-    "with an unknown AAGUID and transports %j are listed without a provider name",
+  it.each([[["usb"]], [["nfc"]], [["ble"]], [["smart-card"]], [["usb", "nfc"]]])(
+    "with an unknown AAGUID and only roaming transports %j are listed as on a security key, without a provider name",
     async (transports) => {
       const browser = testApp().browser({ transports });
       await browser.register(uniqueName());
 
       const { credentials } = await browser.json(browser.get("/me/credentials"));
 
-      expect(credentials[0]).toMatchObject({ provider: null });
+      expect(credentials[0]).toMatchObject({ provider: null, securityKey: true });
     },
   );
 
-  it("whose AAGUID is named are listed by that name, whatever their transports", async () => {
-    const browser = testApp().browser({ aaguid: aaguidBytes(APPLE_PASSWORDS), transports: ["usb", "nfc"] });
+  it.each([[["internal"]], [["hybrid", "internal"]], [["usb", "internal"]], [[]]])(
+    "with an unknown AAGUID and transports %j are listed as on no security key, without a provider name",
+    async (transports) => {
+      const browser = testApp().browser({ transports });
+      await browser.register(uniqueName());
+
+      const { credentials } = await browser.json(browser.get("/me/credentials"));
+
+      expect(credentials[0]).toMatchObject({ provider: null, securityKey: false });
+    },
+  );
+
+  it("whose AAGUID is named are listed by that name when on a security key too", async () => {
+    const browser = testApp().browser({ aaguid: APPLE_PASSWORDS_AAGUID, transports: ["usb", "nfc"] });
     await browser.register(uniqueName());
 
     const { credentials } = await browser.json(browser.get("/me/credentials"));
 
-    expect(credentials[0]).toMatchObject({ provider: "Apple Passwords" });
+    expect(credentials[0]).toMatchObject({ provider: "Apple Passwords", securityKey: true });
   });
 
   it("can be revoked by label, after which that passkey no longer logs in", async () => {
@@ -222,7 +222,7 @@ describe("passkeys", () => {
 
   it("when revoked by a label in any typed form, name the dead entry as the password manager shows it, and the password manager", async () => {
     const name = uniqueName();
-    const browser = testApp().browser({ aaguid: aaguidBytes(APPLE_PASSWORDS) });
+    const browser = testApp().browser({ aaguid: APPLE_PASSWORDS_AAGUID });
     await browser.register(name);
     await browser.stepUp();
     await browser.enrol();
@@ -237,6 +237,7 @@ describe("passkeys", () => {
       ok: true,
       passkeyName: `${name} (${label})`,
       provider: "Apple Passwords",
+      securityKey: false,
       credentialId: expect.any(String),
       rpId: "passkeydemo.gordianstack.com",
     });
@@ -275,13 +276,17 @@ describe("passkeys", () => {
       ok: true,
       passkeyName: `${name} (${label})`,
       provider: null,
+      securityKey: false,
       credentialId: expect.any(String),
       rpId: "passkeydemo.gordianstack.com",
     });
   });
 
-  it("on a security key, when revoked, name the security key as the provider", async () => {
-    const browser = testApp().browser({ transports: ["usb", "nfc"] });
+  it.each([
+    ["with no name", {}, null],
+    ["whose AAGUID is named", { aaguid: APPLE_PASSWORDS_AAGUID }, "Apple Passwords"],
+  ])("on a security key %s, when revoked, say so beside the provider", async (_, authenticator, provider) => {
+    const browser = testApp().browser({ ...authenticator, transports: ["usb", "nfc"] });
     await browser.register(uniqueName());
     await browser.stepUp();
     await browser.enrol();
@@ -289,7 +294,7 @@ describe("passkeys", () => {
 
     const revoked = await browser.json(browser.post("/me/credentials/revoke", { label: credentials[0].label }));
 
-    expect(revoked).toMatchObject({ ok: true, provider: "Security key" });
+    expect(revoked).toMatchObject({ ok: true, provider, securityKey: true });
   });
 
   it("left without a label are given one when listed, and that label revokes them", async () => {

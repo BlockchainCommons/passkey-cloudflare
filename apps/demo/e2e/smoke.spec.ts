@@ -866,7 +866,7 @@ test("settings suggest no other passkey when the record's passkeys are synced", 
   await expect(page.locator("#device-bound-notice")).toBeHidden();
 });
 
-test("settings show a passkey on a security key as held by a security key, and one they cannot name as unknown", async ({
+test("settings show a passkey on a security key by its provider's name, else as held by a security key, and one they cannot name as unknown", async ({
   page,
   browser,
 }) => {
@@ -875,6 +875,17 @@ test("settings show a passkey on a security key as held by a security key, and o
   await openSettings(page);
   await expect(page.locator("#credential-rows tr")).toHaveCount(1);
   await expect(page.locator("#credential-rows tr td").nth(1)).toHaveText("Security key");
+
+  // The virtual authenticator's AAGUID names nothing, so the listing is given a name on its way to the page.
+  await page.route("**/me/credentials", async (route) => {
+    const response = await route.fetch();
+    const { credentials } = await response.json();
+    expect(credentials).toMatchObject([{ provider: null, securityKey: true }]);
+    await route.fulfill({ response, json: { credentials: [{ ...credentials[0], provider: "Named Key" }] } });
+  });
+  await page.locator("#settings").getByRole("button", { name: "Close" }).click();
+  await openSettings(page);
+  await expect(page.locator("#credential-rows tr td").nth(1)).toHaveText("Named Key");
 
   const platform = await (await browser.newContext()).newPage();
   await addAuthenticator(platform);

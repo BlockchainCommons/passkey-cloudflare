@@ -124,6 +124,17 @@ function passkeyName(memberName: string, label: string): string {
   return `${memberName} (${label})`;
 }
 
+const ROAMING = new Set(["usb", "nfc", "ble", "smart-card"]);
+
+/**
+ * Whether a passkey is on a security key: it has stored transports, and all
+ * of them are roaming ones. Chrome zeroes a security key's AAGUID under
+ * attestation "none", so the AAGUID cannot tell.
+ */
+function onSecurityKey(transports: string[]): boolean {
+  return transports.length > 0 && transports.every((t) => ROAMING.has(t));
+}
+
 export interface CredentialListing {
   /**
    * The credential's ID, base64url, as `Approval.credentialId` gives it.
@@ -134,11 +145,14 @@ export interface CredentialListing {
   label: string;
   createdAt: number;
   lastUsedAt: number | null;
-  /**
-   * What holds the passkey: the password manager its AAGUID names, else
-   * `SECURITY_KEY` when its transports are all roaming ones.
-   */
+  /** The name of what holds the passkey, from its AAGUID, or null when the AAGUID names nothing. */
   provider: string | null;
+  /**
+   * Whether the passkey is on a security key, named by `provider` or not.
+   * Unauthenticated: it rests on the transports the client reported at
+   * registration, so use it for display, not for policy.
+   */
+  securityKey: boolean;
   backupEligible: boolean;
   backedUp: boolean;
   /**
@@ -151,8 +165,10 @@ export interface CredentialListing {
 export interface RevokedPasskey {
   /** The entry the password manager still shows for the revoked passkey. */
   passkeyName: string;
-  /** What holds that entry, as `CredentialListing.provider` names it. */
+  /** The name of what holds that entry, as `CredentialListing.provider` gives it. */
   provider: string | null;
+  /** Whether that entry is on a security key, for display only, as `CredentialListing.securityKey` tells it. */
+  securityKey: boolean;
   /** The revoked credential's ID, base64url, for the browser to signal as unknown. */
   credentialId: string;
   /** The RP ID the credential was made for. */
@@ -746,7 +762,8 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
         label: byCredential[row.id]!,
         createdAt: row.createdAt,
         lastUsedAt: row.lastUsedAt,
-        provider: providerName(row.aaguid, row.transports),
+        provider: providerName(row.aaguid),
+        securityKey: onSecurityKey(row.transports),
         backupEligible: row.backupEligible,
         backedUp: row.backedUp,
         publicKey: row.publicKey,
@@ -756,9 +773,9 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
     /**
      * Revoke the passkey with this label, typed in any form `parseLabel`
      * reads. The last passkey cannot be revoked. Returns the dead entry as
-     * the password manager shows it, what holds it where that is known, and
-     * the credential ID and RP ID the browser needs to tell the password
-     * manager the passkey is gone.
+     * the password manager shows it, what holds it where that is known,
+     * whether that is a security key, and the credential ID and RP ID the
+     * browser needs to tell the password manager the passkey is gone.
      */
     async revokeCredential(
       ctx: RequestContext,
@@ -781,7 +798,8 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       await labels(session.recordId).retire(label, ctx.now);
       return {
         passkeyName: passkeyName(memberName ?? session.recordId, label),
-        provider: providerName(done.aaguid, done.transports),
+        provider: providerName(done.aaguid),
+        securityKey: onSecurityKey(done.transports),
         credentialId,
         rpId: config.rp.id,
       };

@@ -38,7 +38,10 @@ export interface PasskeyListing {
   label: string;
   createdAt: number;
   lastUsedAt: number | null;
+  /** The name of what holds the passkey, or null when it is not known. */
   provider: string | null;
+  /** Whether it is on a security key, as the client reported at registration: for display only. */
+  securityKey: boolean;
   backupEligible: boolean;
   backedUp: boolean;
   /**
@@ -65,6 +68,7 @@ export interface SessionListing {
 export interface Revoked {
   passkeyName: string;
   provider: string | null;
+  securityKey: boolean;
   credentialId: string;
   rpId: string;
 }

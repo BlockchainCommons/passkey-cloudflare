@@ -21,10 +21,8 @@ export class SettingsPane {
         button.type = "button";
         button.textContent = "Revoke";
         button.addEventListener("click", () => revoke(c.label));
-        return row(
-          [c.label, c.provider ?? "unknown", c.backupEligible ? "yes" : "no", when(c.createdAt), when(c.lastUsedAt)],
-          button,
-        );
+        const heldBy = c.provider ?? (c.securityKey ? "Security key" : "unknown");
+        return row([c.label, heldBy, c.backupEligible ? "yes" : "no", when(c.createdAt), when(c.lastUsedAt)], button);
       }),
     );
     // One passkey a password manager can copy to another device is a spare; without one, suggest adding one.

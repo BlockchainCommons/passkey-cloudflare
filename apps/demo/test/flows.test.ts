@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DemoClient, type Authenticator, type GetMode } from "../browser/demo-client.ts";
 import { ALREADY_REGISTERED, Flows, MAKING_PASSKEY, STEPPING_UP } from "../browser/flows.ts";
+import { APPLE_PASSWORDS_AAGUID } from "./aaguids.ts";
 import { softwareAuthenticator, type Browser } from "./browser.ts";
 import { testApp, uniqueName } from "./harness.ts";
 
@@ -233,7 +234,7 @@ describe("the demo's flows", () => {
     expect(await flowsOn(operator).lookUpMember(uniqueName())).toEqual({ result: "noted", note: "No such member" });
   });
 
-  it("tell a revoked passkey's holder to delete it from their security key, or else their password manager", async () => {
+  it("tell a revoked passkey's holder to delete it from the provider it names, else their security key, or else their password manager", async () => {
     const revokeFrom = async (browser: Browser) => {
       await browser.register(uniqueName());
       await browser.stepUp();
@@ -245,6 +246,9 @@ describe("the demo's flows", () => {
 
     expect(await revokeFrom(app.browser({ transports: ["usb"] }))).toMatchObject({
       message: expect.stringMatching(/^Revoked .+\. Delete '.+' from your security key too; it no longer logs in\.$/),
+    });
+    expect(await revokeFrom(app.browser({ aaguid: APPLE_PASSWORDS_AAGUID, transports: ["usb"] }))).toMatchObject({
+      message: expect.stringMatching(/ from Apple Passwords too; /),
     });
     expect(await revokeFrom(app.browser())).toMatchObject({
       message: expect.stringMatching(/ from your password manager too; /),
