@@ -11,9 +11,11 @@ export { labelDraws } from "../app-tier/label-draws.ts";
 export { relyingPartyMatches } from "../identity/relying-party-matches.ts";
 // Whether this isolate has logged a request with no source address, exported so a test can reset it.
 export { missingSourceWarning } from "../app-tier/missing-source-warning.ts";
-// The refusal policy, one row per ceremony step, and the runner that reads it, exported so a test can drive the runner with stub parts.
+// The refusal policy, one row per ceremony step, and the runner that reads it, exported so a test can drive the runner with stub parts;
+// and the hash it records a source address under, so a test can find that address's failures.
 export {
   REFUSAL_POLICY,
+  hashSourceIp,
   refusalRunner,
   type RefusalPolicyRow,
   type RefusalRunnerParts,

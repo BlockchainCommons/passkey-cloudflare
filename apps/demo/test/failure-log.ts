@@ -1,5 +1,6 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import { type RecordId } from "passkey-cloudflare";
+import { hashSourceIp } from "passkey-cloudflare/testing";
 import { ceremonyFailures, identityRecords } from "passkey-cloudflare/testing/stores";
 import type { Browser } from "./harness.ts";
 
@@ -10,11 +11,6 @@ export function failuresOn(storagePrefix: string, recordId: string) {
     (_instance, state) =>
       state.storage.sql.exec<{ ceremony: string; cause: string }>("SELECT ceremony, cause FROM failures").toArray(),
   );
-}
-
-async function sourceHash(ip: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`source:${ip}`));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** The failures recorded globally, from any source address or none, with each one's source hash. */
@@ -30,7 +26,7 @@ function globalRows(storagePrefix: string) {
 
 /** The failures recorded globally from one source address, in the storage of the app with this prefix. */
 export async function globalFailuresFrom(storagePrefix: string, browser: Browser) {
-  const hash = await sourceHash(browser.ip);
+  const hash = await hashSourceIp(browser.ip);
   return (await globalRows(storagePrefix))
     .filter((row) => row.source_hash === hash)
     .map(({ ceremony, cause }) => ({ ceremony, cause }));

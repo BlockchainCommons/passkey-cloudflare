@@ -1,5 +1,6 @@
 import { missingSourceWarning } from "./app-tier/missing-source-warning.ts";
 import type { Limit, RateLimits } from "./app-tier/rate-limit.ts";
+import { sha256Hex } from "./encoding.ts";
 import type { CeremonyFailure } from "./failures.ts";
 import type { RecordId } from "./identity/secrets.ts";
 import { PasskeyError } from "./passkey-error.ts";
@@ -99,6 +100,17 @@ export const REFUSAL_POLICY: {
   },
 };
 
+/**
+ * The hash a source address is stored and rate limited under; with no address,
+ * the hash of an empty one.
+ */
+export function hashSourceIp(
+  sourceIp: string | null,
+  hash: (data: string) => Promise<string> = sha256Hex,
+): Promise<string> {
+  return hash(`source:${sourceIp ?? ""}`);
+}
+
 /** What a running step has learned: the record a refusal is recorded on, once known. */
 export interface Trail {
   recordId?: RecordId;
@@ -167,7 +179,7 @@ export function refusalRunner(parts: RefusalRunnerParts) {
     const known = sourceKnown(ctx, ceremony);
     if (!known && row.missingSource === "refuse") return { ok: false, response: await refusal(ctx) };
     // With no source address, the hash of an empty one, which the refusal is recorded under.
-    const sourceHash = await parts.sha256Hex(`source:${ctx.sourceIp ?? ""}`);
+    const sourceHash = await hashSourceIp(ctx.sourceIp, parts.sha256Hex);
     const trail: Trail = {};
     let working = false;
     let cause: string;

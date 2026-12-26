@@ -10,6 +10,7 @@ import {
   CEREMONIES,
   CeremonyRefusal,
   REFUSAL_POLICY,
+  hashSourceIp,
   missingSourceWarning,
   refusalRunner,
   type RefusalPolicyRow,
@@ -35,6 +36,11 @@ describe("the refusal policy table", () => {
 
 const SOURCE = "203.0.113.7";
 const NOW = 1_000_000;
+
+it("hashes a source address with SHA-256 under its own prefix", async () => {
+  // printf 'source:203.0.113.7' | shasum -a 256
+  expect(await hashSourceIp(SOURCE)).toBe("c2b4dfd6acd1c4b5149b406e749712b7ba394abbd589f9bfee9d92b827586092");
+});
 
 /** Each limit distinct, so a hit shows which key its row named. */
 const LIMITS: RateLimits = {
