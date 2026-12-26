@@ -40,7 +40,7 @@ type Refused = OperatorRefusal | "operator-record" | "name-not-retired";
 const REFUSED: Record<Exclude<Refused, "not-found">, [status: number, message: string]> = {
   "not-logged-in": [401, "not logged in"],
   "not-operator": [403, "not an operator"],
-  "not-stepped-up": [403, "step-up-required"],
+  "step-up-required": [403, "step-up-required"],
   "operator-record": [409, "operator record"],
   "name-not-retired": [409, "name not retired"],
 };

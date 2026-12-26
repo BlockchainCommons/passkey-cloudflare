@@ -25,7 +25,7 @@ export interface OperatorRoles {
 }
 
 /** Why the pipeline refused an action before its entry was written. */
-export type OperatorRefusal = "not-logged-in" | "not-operator" | "not-stepped-up" | "not-found";
+export type OperatorRefusal = "not-logged-in" | "not-operator" | "step-up-required" | "not-found";
 
 /** An operator action's outcome: its result, or a named refusal (the pipeline's, or the action's own). */
 export type OperatorOutcome<Result, Refusal extends string = never> =
@@ -196,7 +196,7 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
     try {
       await passkeys.requireStepUp(ctx, sessionValue);
     } catch (e) {
-      if (e instanceof PasskeyError && e.code === "step-up-required") return { ok: false, refusal: "not-stepped-up" };
+      if (e instanceof PasskeyError && e.code === "step-up-required") return { ok: false, refusal: "step-up-required" };
       if (e instanceof PasskeyError && e.code === "not-logged-in") return { ok: false, refusal: "not-logged-in" };
       throw e;
     }
