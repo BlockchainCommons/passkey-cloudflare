@@ -1315,7 +1315,7 @@ test("an operator removes a member after confirming, and the name then looks up 
   page.once("dialog", (dialog) => void dialog.accept());
   await remove.click();
   await expect(page.locator("#operator-result")).toHaveText(
-    "Operators can't be removed. Take them off OPERATOR_RECORD_IDS first.",
+    "Operators can't be removed. Take them off the operator list first.",
   );
 
   // Declining the confirmation sends nothing.

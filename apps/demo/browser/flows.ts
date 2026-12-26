@@ -299,7 +299,7 @@ export class Flows {
     const acted = await this.client.operatorAction(action, member);
     if (acted.result === "cancelled") return CANCELLED;
     if (acted.result === "operator-record") {
-      return { result: "noted", note: "Operators can't be removed. Take them off OPERATOR_RECORD_IDS first." };
+      return { result: "noted", note: "Operators can't be removed. Take them off the operator list first." };
     }
     if (acted.result !== "ok") return refusedNote(acted);
     const note = acted.link
