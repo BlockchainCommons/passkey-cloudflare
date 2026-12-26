@@ -1,10 +1,10 @@
+import { PASSKEY_DURABLE_OBJECTS } from "passkey-cloudflare";
 import { describe, expect, it } from "vitest";
 import * as e2eEntry from "../src/e2e.ts";
 import * as indexEntry from "../src/index.ts";
 import * as measureEntry from "../src/measure.ts";
 import wranglerConfig from "../wrangler.jsonc?raw";
 import measureConfig from "../wrangler.measure.jsonc?raw";
-import { DEMO_DURABLE_OBJECTS } from "./durable-state.ts";
 
 interface WranglerConfig {
   main?: string;
@@ -35,16 +35,16 @@ describe.each([
   const sqliteClasses = new Set((config.migrations ?? []).flatMap((m) => m.new_sqlite_classes ?? []));
 
   it("binds every Durable Object to its class", () => {
-    for (const [binding, cls] of Object.entries(DEMO_DURABLE_OBJECTS)) {
+    for (const [binding, cls] of Object.entries(PASSKEY_DURABLE_OBJECTS)) {
       expect(bindings.get(binding), `${file} binds ${binding} to ${cls.name}`).toBe(cls.name);
     }
     expect([...bindings.keys()].sort(), `${file} binds only the demo's Durable Objects`).toEqual(
-      Object.keys(DEMO_DURABLE_OBJECTS).sort(),
+      Object.keys(PASSKEY_DURABLE_OBJECTS).sort(),
     );
   });
 
   it("creates every Durable Object class with SQLite storage", () => {
-    for (const cls of Object.values(DEMO_DURABLE_OBJECTS)) {
+    for (const cls of Object.values(PASSKEY_DURABLE_OBJECTS)) {
       expect(sqliteClasses.has(cls.name), `${file} migrations create ${cls.name}`).toBe(true);
     }
   });
@@ -52,7 +52,7 @@ describe.each([
   it("names an entry point that exports every Durable Object class", () => {
     expect(config.main).toBe(main);
     const exports: Record<string, unknown> = entry;
-    for (const cls of Object.values(DEMO_DURABLE_OBJECTS)) {
+    for (const cls of Object.values(PASSKEY_DURABLE_OBJECTS)) {
       expect(exports[cls.name], `${file}'s entry point exports ${cls.name}`).toBe(cls);
     }
   });
@@ -61,7 +61,7 @@ describe.each([
 describe("src/e2e.ts, which Playwright runs with wrangler.jsonc's bindings", () => {
   it("exports every Durable Object class", () => {
     const exports: Record<string, unknown> = e2eEntry;
-    for (const cls of Object.values(DEMO_DURABLE_OBJECTS)) {
+    for (const cls of Object.values(PASSKEY_DURABLE_OBJECTS)) {
       expect(exports[cls.name], `src/e2e.ts exports ${cls.name}`).toBe(cls);
     }
   });

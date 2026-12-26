@@ -52,12 +52,8 @@ export async function refusalArms(setup: ArmSetup): Promise<Record<string, Arm>>
   };
 
   const tooLongCredentialId: Arm = async () => {
-    const browser = setup.browser();
-    const options = await browser.json(browser.post("/auth/register/options", { memberName: uniqueName() }));
-    return {
-      path: "/auth/register/verify",
-      body: { response: await browser.authenticator.create(options, { credentialIdLength: 1024 }) },
-    };
+    const client = setup.browser().clientAnswering({ tamper: { credentialIdLength: 1024 } });
+    return prepared(await client.registerRequest(uniqueName()));
   };
 
   // A new registration presenting the credential ID of the person's passkey,

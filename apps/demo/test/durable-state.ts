@@ -5,12 +5,9 @@ import { PASSKEY_DURABLE_OBJECTS } from "passkey-cloudflare";
 // namespaces. Only the invariant tests use this: their promises are about what
 // is at rest, so what is at rest is what they must look at.
 
-/** Every Durable Object the demo runs: the library's, from its one list. */
-export const DEMO_DURABLE_OBJECTS = PASSKEY_DURABLE_OBJECTS;
+export type NamespaceName = keyof typeof PASSKEY_DURABLE_OBJECTS;
 
-export type NamespaceName = keyof typeof DEMO_DURABLE_OBJECTS;
-
-const ALL_NAMESPACES = Object.keys(DEMO_DURABLE_OBJECTS) as NamespaceName[];
+const ALL_NAMESPACES = Object.keys(PASSKEY_DURABLE_OBJECTS) as NamespaceName[];
 
 export function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

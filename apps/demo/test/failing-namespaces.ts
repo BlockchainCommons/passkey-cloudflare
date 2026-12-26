@@ -15,23 +15,28 @@ function withStubs<N extends object>(real: N, get: ProxyHandler<DurableObjectStu
   });
 }
 
+/** The names of the methods a namespace's stubs have: those of its Durable Object class. */
+type MethodOf<T> = { [K in keyof T]: T[K] extends (...args: any[]) => unknown ? K : never }[keyof T] & string;
+
 /** A namespace whose stubs answer these methods with the given functions instead. */
-export function overriding<N extends object>(
-  real: N,
-  methods: Record<string, (...args: any[]) => Promise<unknown>>,
-): N {
+export function overriding<T extends Rpc.DurableObjectBranded>(
+  real: DurableObjectNamespace<T>,
+  methods: { [K in MethodOf<T>]?: (...args: any[]) => Promise<unknown> },
+): DurableObjectNamespace<T> {
   return withStubs(real, (target, property) =>
-    typeof property === "string" && property in methods ? methods[property] : Reflect.get(target, property),
+    property in methods ? methods[property as MethodOf<T>] : Reflect.get(target, property),
   );
 }
 
 /** A namespace whose objects reject every call to `method`. */
-export function rejecting<N extends object>(real: N, method: string): N {
-  return overriding(real, {
-    [method]: async () => {
-      throw new Error(`${method} failed`);
-    },
-  });
+export function rejecting<T extends Rpc.DurableObjectBranded>(
+  real: DurableObjectNamespace<T>,
+  method: MethodOf<T>,
+): DurableObjectNamespace<T> {
+  const reject = async () => {
+    throw new Error(`${method} failed`);
+  };
+  return withStubs(real, (target, property) => (property === method ? reject : Reflect.get(target, property)));
 }
 
 /** A namespace whose stubs pass every call through, recording each method called, in order, in `calls`. */
