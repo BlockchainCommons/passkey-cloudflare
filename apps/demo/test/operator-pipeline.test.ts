@@ -110,7 +110,13 @@ describe("an app's own operator action", () => {
       await operators.run(operator.session, ctx(operator), action({ check: async () => "forge:project-locked" })),
     ].map((outcome) => (outcome.ok ? "ok" : outcome.refusal));
 
-    expect(refusals).toEqual(["not-logged-in", "not-operator", "step-up-required", "not-found", "forge:project-locked"]);
+    expect(refusals).toEqual([
+      "not-logged-in",
+      "not-operator",
+      "step-up-required",
+      "not-found",
+      "forge:project-locked",
+    ]);
     expect(worked).toBe(0);
     expect(await log().list()).toEqual([]);
   });
