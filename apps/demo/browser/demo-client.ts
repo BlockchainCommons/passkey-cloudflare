@@ -58,6 +58,8 @@ export type Cancelled = { result: "cancelled" };
 export type AlreadyRegistered = { result: "already-registered" };
 /** The page did not have focus, so no passkey was asked for; another press can make it. */
 export type NotFocused = { result: "not-focused" };
+/** The member name is taken or retired. */
+export type NameUnavailable = { result: "name-unavailable" };
 /** Refused for a reason no caller tells apart; `response` is the server's answer, unread. */
 export type Refused = { result: "refused"; response: Response };
 /** A rebind link the server will not start a ceremony from; `response` is its answer. */
@@ -109,13 +111,13 @@ export class DemoClient {
   // --- ceremonies -----------------------------------------------------------
 
   /** The registration's verify request, with a passkey made for it. */
-  async registerRequest(memberName: string): Promise<Prepared | { result: "name-unavailable" } | NoPasskey | Refused> {
+  async registerRequest(memberName: string): Promise<Prepared | NameUnavailable | NoPasskey | Refused> {
     const options = await this.post("/auth/register/options", { memberName });
     if (options.status === 409) return { result: "name-unavailable" };
     return this.created(options, "/auth/register/verify", (response) => ({ response }));
   }
 
-  async register(memberName: string): Promise<Ok<Registered> | { result: "name-unavailable" } | NoPasskey | Refused> {
+  async register(memberName: string): Promise<Ok<Registered> | NameUnavailable | NoPasskey | Refused> {
     const prepared = await this.registerRequest(memberName);
     return prepared.result === "prepared" ? this.send<Registered>(prepared) : prepared;
   }
