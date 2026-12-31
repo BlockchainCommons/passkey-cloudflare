@@ -6,7 +6,7 @@ import {
   type OperatorLogEntry,
   type RecordId,
 } from "passkey-cloudflare";
-import { operatorLog } from "passkey-cloudflare/testing/stores";
+import { identityRecords, operatorLog } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
 import { rejecting } from "./failing-namespaces.ts";
 import { ORIGIN, testApp, uniqueName, type Browser } from "./harness.ts";
@@ -46,9 +46,13 @@ async function deployment() {
     passkeys.context(
       new Request(ORIGIN, { headers: { "CF-Connecting-IP": browser.ip, "User-Agent": browser.userAgent } }),
     );
+  /** The operator, as a log entry names who acted. */
+  const by = { kind: "operator", recordId: operatorId as RecordId } as const;
   return {
+    app,
     operator,
-    operatorId,
+    operatorId: operatorId as RecordId,
+    by,
     unsteppedOperator,
     person,
     personName,
@@ -64,7 +68,7 @@ async function deployment() {
 
 describe("an app's own operator action", () => {
   it("writes one entry with its action, target and member before its work runs", async () => {
-    const { operator, operatorId, personId, operators, log, ctx } = await deployment();
+    const { operator, by, personId, operators, log, ctx } = await deployment();
     let seenByWork: OperatorLogEntry[] | null = null;
 
     const outcome = await operators.run(operator.session, ctx(operator), {
@@ -77,7 +81,7 @@ describe("an app's own operator action", () => {
     });
 
     const entry = {
-      operatorId,
+      by,
       action: "forge:delete-project",
       target: { kind: "forge:project", id: "project-1" },
       recordId: personId,
@@ -158,7 +162,7 @@ describe("an app's own operator action", () => {
   });
 
   it("shows in its member's history when it names one, and only in the full log when it does not", async () => {
-    const { operator, operatorId, personName, personId, operators, log, ctx } = await deployment();
+    const { operator, by, personName, personId, operators, log, ctx } = await deployment();
     const deleteProject = (id: string, recordId?: RecordId) =>
       operators.run(operator.session, ctx(operator), {
         action: "forge:delete-project",
@@ -170,13 +174,13 @@ describe("an app's own operator action", () => {
 
     const looked = await operators.lookup(operator.session, ctx(operator), personName);
 
-    const owned = { operatorId, action: "forge:delete-project", target: { kind: "forge:project", id: "owned" } };
+    const owned = { by, action: "forge:delete-project", target: { kind: "forge:project", id: "owned" } };
     const ownerless = {
-      operatorId,
+      by,
       action: "forge:delete-project",
       target: { kind: "forge:project", id: "ownerless" },
     };
-    const lookup = { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId };
+    const lookup = { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId };
     expect(looked.ok && looked.value.entries).toEqual([
       { ...owned, recordId: personId, at: expect.any(Number) },
       { ...lookup, at: expect.any(Number) },
@@ -323,6 +327,127 @@ describe("a declared unlogged operator read", () => {
     expect((await operators.memberNames(operator.session, ctx(operator))).ok).toBe(true);
     expect(await operators.logEntries(operator.session, ctx(operator))).toEqual({ ok: true, value: [] });
     expect(await log().list()).toEqual([]);
+  });
+});
+
+describe("a rebind link an app issues with no operator", () => {
+  /** A deployment whose app declares two names, one of them allowed to issue links for operators. */
+  async function issuing(bindings: typeof env = env) {
+    const deployed = await deployment();
+    const operators = createOperators({
+      passkeys: deployed.passkeysOn(bindings),
+      roles: deployed.roles,
+      appPrefix: "acme",
+      rebindIssuers: { "acme:billing-support": {}, "acme:host-recovery": { operatorRecords: true } },
+    });
+    /** Whether a member has a rebind link outstanding. Reading it writes no entry. */
+    const linkOutstanding = async (recordId: RecordId) =>
+      (await identityRecords(env.IDENTITY_RECORDS, deployed.app.storagePrefix)(recordId).summary(Date.now()))!
+        .rebindLinkOutstanding;
+    return { ...deployed, operators, linkOutstanding };
+  }
+
+  /** The entry a link issued under a declared name leaves. */
+  const issuedEntry = (name: string, recordId: RecordId) => ({
+    by: { kind: "app", name },
+    action: "create-rebind-link",
+    target: { kind: "record", id: recordId },
+    recordId,
+    at: expect.any(Number),
+  });
+
+  it("rebinds the member, and shows in their history under the declared name", async () => {
+    const { app, operator, by, person, personName, personId, operators, ctx } = await issuing();
+
+    const issued = await operators.issueRebindLink(ctx(person), "acme:billing-support", personId);
+
+    // The link and nothing of the member's state or counts.
+    expect(issued).toEqual({ ok: true, value: expect.stringContaining(`${personId}.`) });
+    const newDevice = app.browser();
+    const rebound = await newDevice.rebind(`${ORIGIN}/rebind#${issued.ok && issued.value}`);
+    expect(rebound).toMatchObject({ result: "ok", recordId: personId });
+    expect(await newDevice.json(newDevice.get("/me"))).toMatchObject({ recordId: personId });
+    const looked = await operators.lookup(operator.session, ctx(operator), personName);
+    expect(looked.ok && looked.value.entries).toEqual([
+      issuedEntry("acme:billing-support", personId),
+      expect.objectContaining({ by, action: "lookup" }),
+    ]);
+  });
+
+  it("is refused before any entry or link for an undeclared name, an unknown record or an operator's record", async () => {
+    const { person, personId, operatorId, operators, log, ctx, linkOutstanding } = await issuing();
+    const issue = (issuer: string, recordId: unknown) =>
+      operators.issueRebindLink(ctx(person), issuer as "acme:x", recordId);
+
+    for (const undeclared of ["acme:billing", "billing-support", "demo:billing-support", "constructor", ""]) {
+      await expect(issue(undeclared, personId), undeclared).rejects.toThrow(TypeError);
+      // The name is checked before the record, so an unknown record does not hide the mistake.
+      await expect(issue(undeclared, crypto.randomUUID()), undeclared).rejects.toThrow(/declare/);
+    }
+    for (const unknown of [crypto.randomUUID(), "not a record id", undefined]) {
+      expect(await issue("acme:billing-support", unknown)).toEqual({ ok: false, refusal: "not-found" });
+    }
+    expect(await issue("acme:billing-support", operatorId)).toEqual({ ok: false, refusal: "operator-record" });
+
+    expect(await log().list()).toEqual([]);
+    expect(await linkOutstanding(personId)).toBe(false);
+    expect(await linkOutstanding(operatorId)).toBe(false);
+  });
+
+  it("cannot be issued by an app that declares no names", async () => {
+    const { person, personId, passkeys, roles, log, ctx, linkOutstanding } = await issuing();
+    const undeclared = createOperators({ passkeys, roles, appPrefix: "acme" });
+
+    await expect(undeclared.issueRebindLink(ctx(person), "acme:billing-support", personId)).rejects.toThrow(TypeError);
+
+    expect(await log().list()).toEqual([]);
+    expect(await linkOutstanding(personId)).toBe(false);
+  });
+
+  it("is made for an operator's record under a name allowed it", async () => {
+    const { person, operatorId, operators, log, ctx, linkOutstanding } = await issuing();
+
+    const issued = await operators.issueRebindLink(ctx(person), "acme:host-recovery", operatorId);
+
+    expect(issued).toEqual({ ok: true, value: expect.stringContaining(`${operatorId}.`) });
+    expect(await log().list()).toEqual([issuedEntry("acme:host-recovery", operatorId)]);
+    expect(await linkOutstanding(operatorId)).toBe(true);
+  });
+
+  it("is not made when its entry cannot be written", async () => {
+    const failing = { ...env, OPERATOR_LOG: rejecting(env.OPERATOR_LOG, "append") };
+    const { person, personId, operators, log, ctx, linkOutstanding } = await issuing(failing);
+
+    await expect(operators.issueRebindLink(ctx(person), "acme:billing-support", personId)).rejects.toThrow(
+      /append failed/,
+    );
+
+    expect(await linkOutstanding(personId)).toBe(false);
+    expect(await log().list()).toEqual([]);
+  });
+
+  it("is issued only under names the app declared at setup, in the app's prefix and its pattern", async () => {
+    const { passkeys, roles, person, personId, ctx } = await issuing();
+    const declaring = (name: string) =>
+      createOperators({ passkeys, roles, appPrefix: "acme", rebindIssuers: { [name as "acme:x"]: {} } });
+    for (const name of ["billing-support", "demo:billing-support", "acme:", "acme:Billing", "acme:a:b", "acme:a b"]) {
+      expect(() => declaring(name), name).toThrow(TypeError);
+      expect(() => declaring(name), name).toThrow(/prefix/);
+    }
+    void (() =>
+      createOperators({
+        passkeys,
+        roles,
+        appPrefix: "acme",
+        // @ts-expect-error Another app's prefix is not this app's.
+        rebindIssuers: { "demo:billing-support": {} },
+      }));
+
+    // What was declared at setup stands, whatever becomes of the object it was given in.
+    const rebindIssuers: Record<`acme:${string}`, { operatorRecords?: boolean }> = { "acme:billing-support": {} };
+    const operators = createOperators({ passkeys, roles, appPrefix: "acme", rebindIssuers });
+    rebindIssuers["acme:added-later"] = {};
+    await expect(operators.issueRebindLink(ctx(person), "acme:added-later", personId)).rejects.toThrow(TypeError);
   });
 });
 

@@ -2,10 +2,11 @@ import { DurableObject } from "cloudflare:workers";
 import type { RecordId } from "../identity/secrets.ts";
 import { prefixedInstance } from "../storage-prefix.ts";
 
-// Every operator action, with the operator's record id, the action, what it
-// acted on, the member it concerns where there is one, and the time. The
-// operator role belongs to the application (ADR 0003); the log is the record
-// of what its operators did, which the library keeps for it.
+// Every operator action, with who or what acted, the action, what it acted on,
+// the member it concerns where there is one, and the time. The operator role
+// belongs to the application (ADR 0003); the log is the record of what its
+// operators did, which the library keeps for it, and of each rebind link the
+// application issued with no operator, under a name it declared (ADR 0016).
 
 /** Any application's own operator action or target kind as the log stores it: a prefix, a colon, then the name (`forge:delete-project`). */
 export type AppPrefixed = `${string}:${string}`;
@@ -25,8 +26,11 @@ export interface OperatorTarget {
   id: string;
 }
 
+/** Who or what acted: an operator, by record id, or the application itself, under a name it declared. */
+export type OperatorLogBy = { kind: "operator"; recordId: RecordId } | { kind: "app"; name: AppPrefixed };
+
 export interface OperatorLogEntry {
-  operatorId: RecordId;
+  by: OperatorLogBy;
   action: OperatorActionName;
   target: OperatorTarget;
   /** The member the action concerns, whose history it shows in; absent when it concerns none. */
@@ -42,7 +46,8 @@ export class OperatorLog<Env = unknown> extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS entries (
       seq INTEGER PRIMARY KEY AUTOINCREMENT,
-      operator_id TEXT NOT NULL,
+      by_kind TEXT NOT NULL,
+      by_id TEXT NOT NULL,
       action TEXT NOT NULL,
       target_kind TEXT NOT NULL,
       target_id TEXT NOT NULL,
@@ -53,8 +58,9 @@ export class OperatorLog<Env = unknown> extends DurableObject<Env> {
 
   append(entry: OperatorLogEntry): void {
     this.sql.exec(
-      "INSERT INTO entries (operator_id, action, target_kind, target_id, record_id, at) VALUES (?, ?, ?, ?, ?, ?)",
-      entry.operatorId,
+      `INSERT INTO entries (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      entry.by.kind,
+      entry.by.kind === "operator" ? entry.by.recordId : entry.by.name,
       entry.action,
       entry.target.kind,
       entry.target.id,
@@ -81,10 +87,12 @@ export class OperatorLog<Env = unknown> extends DurableObject<Env> {
   }
 }
 
-const COLUMNS = "operator_id, action, target_kind, target_id, record_id, at";
+const COLUMNS = "by_kind, by_id, action, target_kind, target_id, record_id, at";
 
 type Row = {
-  operator_id: RecordId;
+  by_kind: OperatorLogBy["kind"];
+  /** The operator's record id, or the application's declared name, as `by_kind` says. */
+  by_id: string;
   action: OperatorActionName;
   target_kind: OperatorTargetKind;
   target_id: string;
@@ -94,7 +102,10 @@ type Row = {
 
 function toEntry(row: Row): OperatorLogEntry {
   return {
-    operatorId: row.operator_id,
+    by:
+      row.by_kind === "operator"
+        ? { kind: "operator", recordId: row.by_id as RecordId }
+        : { kind: "app", name: row.by_id as AppPrefixed },
     action: row.action,
     target: { kind: row.target_kind, id: row.target_id },
     ...(row.record_id === null ? {} : { recordId: row.record_id }),

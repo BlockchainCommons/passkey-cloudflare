@@ -2,8 +2,6 @@
 
 An application may issue a rebind link for a member with no operator signed in, under a name it declares when it builds `createOperators`, such as `acme:billing-support`. An application that declares no names cannot issue one. The library writes an operator log entry under the declared name before it makes the link. It refuses a link for a member who is an operator, unless the application allows that for the declared name.
 
-This is decided and not yet built. Until it is, the library issues a rebind link only for a signed-in operator with a fresh step-up.
-
 [ADR 0011](0011-library-owns-the-operator-pipeline.md) put every rebind behind the operator pipeline, so that none happens without an entry. Some applications have verified a locked-out member in another way and have no operator to sign in. A hosting service may have checked a customer against its own records, and should not have to keep an operator passkey on every deployment it hosts. An application may have confirmed an email address, or checked a signature from a key the member registered earlier. Without this call, their only route is to call the Durable Object directly, which leaves no entry.
 
 **What the library cannot check.** Whoever uses a rebind link adds a passkey to the member's record and is signed in as that member. The library cannot see how the application verified the person. A mistake in that check, or a leak of the secret that protects the application's own route, lets someone take over a member's account. That is why the call is off until a name is declared.

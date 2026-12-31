@@ -23,7 +23,9 @@ async function deployment(options: HarnessOptions = {}) {
   const person = app.browser();
   const personName = uniqueName("person");
   const { recordId: personId, recoveryCodes } = await person.register(personName);
-  return { app, operator, operatorId, person, personName, personId, recoveryCodes };
+  /** The operator, as a log entry names who acted. */
+  const by = { kind: "operator", recordId: operatorId as RecordId } as const;
+  return { app, operator, operatorId, by, person, personName, personId, recoveryCodes };
 }
 
 /** The status a rebind link's options are refused with, before any passkey ceremony starts. */
@@ -237,7 +239,7 @@ describe("removal", () => {
 
   it("leaves a lookup of the name answering \"retired\" with the removed record, read-only", async () => {
     const now = Date.now();
-    const { operator, operatorId, personName, personId } = await deployment({ clock: () => now });
+    const { operator, by, personName, personId } = await deployment({ clock: () => now });
     await operator.post("/operator/remove", { recordId: personId });
 
     const response = await operator.post("/operator/lookup", { memberName: personName });
@@ -248,8 +250,8 @@ describe("removal", () => {
       retired: true,
       summary: { removedAt: now, sessions: 0, passkeys: 1 },
       entries: [
-        { operatorId, action: "remove", target: { kind: "record", id: personId }, recordId: personId, at: now },
-        { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
+        { by, action: "remove", target: { kind: "record", id: personId }, recordId: personId, at: now },
+        { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
       ],
     });
   });
@@ -325,7 +327,7 @@ describe("allowing a retired name", () => {
 
   it("is logged against the removed record, and answers with that record as it now stands", async () => {
     const now = Date.now();
-    const { operator, operatorId, personName, personId } = await deployment({ clock: () => now });
+    const { operator, by, personName, personId } = await deployment({ clock: () => now });
     await operator.post("/operator/remove", { recordId: personId });
 
     const response = await operator.post("/operator/allow-name", { memberName: personName });
@@ -337,8 +339,8 @@ describe("allowing a retired name", () => {
         retired: false,
         summary: { removedAt: now },
         entries: [
-          { operatorId, action: "remove", target: { kind: "record", id: personId }, recordId: personId, at: now },
-          { operatorId, action: "allow-name", target: { kind: "record", id: personId }, recordId: personId, at: now },
+          { by, action: "remove", target: { kind: "record", id: personId }, recordId: personId, at: now },
+          { by, action: "allow-name", target: { kind: "record", id: personId }, recordId: personId, at: now },
         ],
       },
     });
@@ -416,7 +418,7 @@ describe("operator targets", () => {
   });
 
   it("are named only by record id for every action but lookup and allow-name, and a refusal logs nothing", async () => {
-    const { operator, operatorId, person, personName, personId } = await deployment();
+    const { operator, by, person, personName, personId } = await deployment();
     await operator.post("/operator/rebind-links", { recordId: personId });
 
     for (const path of ["/operator/rebind-links", "/operator/suspend", "/operator/resume", "/operator/remove"]) {
@@ -430,7 +432,7 @@ describe("operator targets", () => {
     const member = await operator.json(operator.post("/operator/lookup", { memberName: personName }));
     expect(member.summary).toMatchObject({ suspendedAt: null, removedAt: null, rebindLinkOutstanding: true });
     expect(member.entries.filter((e: any) => e.action !== "lookup")).toEqual([
-      expect.objectContaining({ operatorId, action: "create-rebind-link" }),
+      expect.objectContaining({ by, action: "create-rebind-link" }),
     ]);
   });
 });
@@ -438,7 +440,7 @@ describe("operator targets", () => {
 describe("operator log", () => {
   it("records every operator action with who, what, whom and when", async () => {
     let now = Date.now();
-    const { operator, operatorId, personName, personId } = await deployment({ clock: () => now });
+    const { operator, by, personName, personId } = await deployment({ clock: () => now });
 
     await operator.post("/operator/rebind-links", { recordId: personId });
     await operator.post("/operator/suspend", { recordId: personId });
@@ -447,14 +449,14 @@ describe("operator log", () => {
     const { entries } = await operator.json(operator.get("/operator/log"));
     expect(entries).toEqual([
       {
-        operatorId,
+        by,
         action: "create-rebind-link",
         target: { kind: "record", id: personId },
         recordId: personId,
         at: now,
       },
-      { operatorId, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: now },
-      { operatorId, action: "resume", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "resume", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
   });
 });
@@ -462,7 +464,7 @@ describe("operator log", () => {
 describe("operator lookup", () => {
   it("shows a member's state and counts, and no device detail", async () => {
     const now = Date.now();
-    const { operator, operatorId, personName, personId } = await deployment({ clock: () => now });
+    const { operator, by, personName, personId } = await deployment({ clock: () => now });
 
     const response = await operator.post("/operator/lookup", { memberName: personName });
 
@@ -480,9 +482,7 @@ describe("operator lookup", () => {
         rebindLinkOutstanding: false,
       },
       // A lookup is logged before it reads, so it shows its own entry.
-      entries: [
-        { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
-      ],
+      entries: [{ by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now }],
     });
   });
 
@@ -500,7 +500,7 @@ describe("operator lookup", () => {
 
   it("is refused, like the other operator routes, to a non-operator and to an operator who has not stepped up, and logs nothing", async () => {
     let now = Date.now();
-    const { operator, operatorId, person, personName, personId } = await deployment({ clock: () => now });
+    const { operator, by, person, personName, personId } = await deployment({ clock: () => now });
     await person.stepUp();
     // Reading the log logs nothing, and the app's log holds only this test's entries.
     const log = async () => (await operator.json(operator.get("/operator/log"))).entries;
@@ -519,13 +519,13 @@ describe("operator lookup", () => {
     // A lookup that is let through is logged.
     await operator.json(operator.post("/operator/lookup", { memberName: personName }));
     expect(await log()).toEqual([
-      { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
   });
 
   it("logs each lookup once, and shows every earlier entry for that member, however old", async () => {
     let now = Date.now();
-    const { app, operator, operatorId, personName, personId } = await deployment({ clock: () => now });
+    const { app, operator, by, personName, personId } = await deployment({ clock: () => now });
     const first = now;
     await operator.post("/operator/suspend", { recordId: personId });
     await operator.post("/operator/lookup", { memberName: personName });
@@ -535,7 +535,7 @@ describe("operator lookup", () => {
       const log = instance as OperatorLog;
       for (const recordId of floodTargets) {
         log.append({
-          operatorId: operatorId as RecordId,
+          by,
           action: "suspend",
           target: { kind: "record", id: recordId },
           recordId,
@@ -548,13 +548,13 @@ describe("operator lookup", () => {
     const { entries } = await operator.json(operator.post("/operator/lookup", { memberName: personName }));
 
     expect(entries).toEqual([
-      { operatorId, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: first },
-      { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: first },
-      { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: first },
+      { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: first },
+      { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
     const recent = (await operator.json(operator.get("/operator/log"))).entries;
     expect(recent.filter((e: any) => e.recordId === personId)).toEqual([
-      { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
   });
 });
@@ -562,7 +562,7 @@ describe("operator lookup", () => {
 describe("operator actions on a looked-up member", () => {
   it("answer with the member's updated state and log one entry each", async () => {
     const now = Date.now();
-    const { operator, operatorId, personId } = await deployment({ clock: () => now });
+    const { operator, by, personId } = await deployment({ clock: () => now });
 
     const linked = await operator.json(operator.post("/operator/rebind-links", { recordId: personId }));
     expect(linked.link).toMatch(/\/rebind#/);
@@ -575,21 +575,21 @@ describe("operator actions on a looked-up member", () => {
     expect(resumed.member.summary).toMatchObject({ suspendedAt: null });
     expect(resumed.member.entries).toEqual([
       {
-        operatorId,
+        by,
         action: "create-rebind-link",
         target: { kind: "record", id: personId },
         recordId: personId,
         at: now,
       },
-      { operatorId, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: now },
-      { operatorId, action: "resume", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "suspend", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "resume", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
 
     const removed = await operator.json(operator.post("/operator/remove", { recordId: personId }));
     // Removing retires the name, which the operator can then allow again.
     expect(removed.member).toMatchObject({ recordId: personId, retired: true, summary: { removedAt: now } });
     expect(removed.member.entries.at(-1)).toEqual({
-      operatorId,
+      by,
       action: "remove",
       target: { kind: "record", id: personId },
       recordId: personId,
@@ -691,7 +691,7 @@ describe("operator member list", () => {
 
   it("leaves a row's lookup to log against that member's record, as an ordinary lookup does", async () => {
     const now = Date.now();
-    const { operator, operatorId, personId } = await deployment({ clock: () => now });
+    const { operator, by, personId } = await deployment({ clock: () => now });
     const { members } = await operator.json(operator.post("/operator/members"));
     const listed = members.find((m: any) => m.recordId === personId);
 
@@ -699,7 +699,7 @@ describe("operator member list", () => {
 
     expect(member).toMatchObject({ recordId: personId, retired: false });
     expect(member.entries).toEqual([
-      { operatorId, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
+      { by, action: "lookup", target: { kind: "record", id: personId }, recordId: personId, at: now },
     ]);
   });
 

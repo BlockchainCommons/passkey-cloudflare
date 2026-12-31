@@ -66,6 +66,7 @@ and from the WebAuthn Level 3 credential record.
 * **Approvals sign the app's digest.** A signed-in person can approve a payload: their passkey signs a challenge that is exactly the application's digest of it, so the assertion is a signature anyone holding the passkey's public key can check. An approval opens no step-up window, and the library keeps nothing of the payload ([ADR 0012](docs/adr/0012-an-approval-signs-the-apps-digest.md)).
 * **One refusal for every failure.** A ceremony that fails for any reason gets the same response, sent no sooner than a timing floor measured on a deployed Worker. Only an internal ceremony failure log records the cause.
 * **Operators see state and counts, not device detail.** An operator who looks up a member sees when the record was created, whether it is suspended, how many passkeys, live sessions, and unused recovery codes it has, whether a rebind link is outstanding, and the operator log entries for that member. Operators can list every member name, with retired names marked, without a log entry; a member's state and counts are seen one member at a time, and each lookup is logged against that member ([ADR 0010](docs/adr/0010-what-an-operator-sees.md)). Device detail (passkey providers, last use, session browsers) is not shown to an operator, though it exists in storage, and every operator action is logged. This limits what an operator sees day to day, but it is no privacy guarantee: an operator runs the deployment and can read its storage directly.
+* **Every rebind link is logged with who issued it.** An operator issues one after verifying the person. An application that has verified a member in some other way may issue one with no operator, under a name it declares at setup. The entry is written before the link is made, and an application's link is refused for an operator's own record unless it allows that. Showing members the log entries on their own record is planned, and they will then be able to read the declared names, so an application should choose names it is content for them to see ([ADR 0016](docs/adr/0016-an-app-may-issue-a-rebind-link-under-a-declared-name.md)).
 
 ## Security Assumptions
 
@@ -73,6 +74,7 @@ The library proves that a request comes from someone holding a passkey bound to 
 
 * **Cloudflare** runs the code and can see every request and all storage.
 * **The operator** runs the deployment. They can read storage directly (see Design Practices), and they can rebind a new passkey to an identity record after checking the person out of band. Every operator action is logged, but the log is written by the same deployment.
+* **The application** decides who is an operator. If it declares names for issuing rebind links without one, it also decides how a person is verified before a link is made. A mistake in that check, or a leak of the secret that guards the route, lets someone take over a member's account.
 * **The server** issues each ceremony's challenge and serves the page that runs it. An authenticator shows no content, so a passkey signs whatever the page asks for: a compromised server can show a person one payload to approve and ask their passkey to sign another.
 * **The browser** asserts the origin of each ceremony. The passkey provider (Apple Passwords, Google Password Manager, a password manager or a security key) holds the private key. For a synced passkey, so does the account it syncs through.
 
@@ -115,9 +117,11 @@ security key) and revoking them, recovery codes and their rotation,
 step-up, and sessions, including logging out elsewhere or
 everywhere. Operators can look up a member or list every member, issue
 a rebind link, suspend and resume, remove, and allow a retired member
-name again, and every operator action is logged. The canvas, agents
-and signed artifacts come later. The API is not stable yet, and the
-library is not yet published to npm: use it from this repository.
+name again, and every operator action is logged. An application can
+also issue a rebind link without an operator, under a name it
+declares; the demo declares none. The canvas, agents and signed
+artifacts come later. The API is not stable yet, and the library is
+not yet published to npm: use it from this repository.
 
 Because it is in alpha, `passkey-cloudflare` should not be used for production tasks until it has had further testing and auditing. See [Blockchain Commons' Development Phases](https://github.com/BlockchainCommons/Community/blob/master/release-path.md).
 

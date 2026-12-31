@@ -1289,6 +1289,44 @@ test("an operator lists every member with a blank name, and looks one up from th
   await device.context().close();
 });
 
+test("a member's entries name the operator who acted, or the app's declared name marked as the app's", async ({
+  page,
+  browser,
+}) => {
+  const memberName = `Issued${Date.now().toString(36)}`;
+  const { device } = await registerElsewhere(browser, memberName);
+  await device.context().close();
+  await addAuthenticator(page);
+  await registerMember(page, OPERATORS.issued);
+  const { recordId: operatorId } = (await (await page.request.get("/me")).json()) as { recordId: string };
+  // The demo declares no names, so the lookup's answer is given an entry an app that declares one would hold.
+  await page.route("**/operator/lookup", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const member = await response.json();
+    const issued = {
+      by: { kind: "app", name: "acme:billing-support" },
+      action: "create-rebind-link",
+      target: { kind: "record", id: member.recordId },
+      recordId: member.recordId,
+      at: Date.now(),
+    };
+    await route.fulfill({ response, json: { ...member, entries: [issued, ...member.entries] } });
+  });
+  await openSettings(page);
+
+  await page.getByRole("textbox", { name: "Member name" }).fill(memberName);
+  await page.getByRole("button", { name: "Look up" }).click();
+
+  const entries = page.locator("#operator-entries tr");
+  await expect(entries).toHaveCount(2);
+  await expect(entries.nth(0).locator("td").nth(1)).toHaveText("create-rebind-link");
+  await expect(entries.nth(0).locator("td").nth(2)).toHaveText("acme:billing-support (app)");
+  await expect(entries.nth(1).locator("td").nth(1)).toHaveText("lookup");
+  await expect(entries.nth(1).locator("td").nth(2)).toHaveText(operatorId);
+  await expect(page.locator("#operator-member thead th")).toHaveText(["When", "Action", "By"]);
+});
+
 test("an operator removes a member after confirming, and the name then looks up as retired, read-only", async ({
   page,
   browser,

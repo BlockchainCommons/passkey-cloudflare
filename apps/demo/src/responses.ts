@@ -73,9 +73,10 @@ export interface Revoked {
   rpId: string;
 }
 
-/** One operator action, as the operator log keeps it: what it acted on, and the member it concerns where there is one. */
+/** One operator action, as the operator log keeps it: who or what acted, what it acted on, and the member it concerns where there is one. */
 export interface OperatorLogEntry {
-  operatorId: string;
+  /** An operator's record id, or a name the app declared for issuing rebind links without an operator. */
+  by: { kind: "operator"; recordId: string } | { kind: "app"; name: string };
   /** One of the library's actions, or an app's own, carrying its prefix and a colon. */
   action: "lookup" | "create-rebind-link" | "suspend" | "resume" | "remove" | "allow-name" | `${string}:${string}`;
   target: { kind: "record" | `${string}:${string}`; id: string };

@@ -19,4 +19,5 @@ export const OPERATORS = {
   rebind: `Rebindop${run}`,
   look: `Lookop${run}`,
   slot: `Slotop${run}`,
+  issued: `Issuedop${run}`,
 };

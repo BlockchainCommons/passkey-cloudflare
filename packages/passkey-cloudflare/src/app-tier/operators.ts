@@ -6,6 +6,7 @@ import {
   operatorLog,
   type BuiltInOperatorAction,
   type OperatorActionName,
+  type OperatorLogBy,
   type OperatorLogEntry,
   type OperatorTargetKind,
 } from "./operator-log.ts";
@@ -18,6 +19,10 @@ import {
 // `OperatorRoles` in, and the library runs the rest. An application names its
 // prefix once, and its own actions and target kinds carry it, so no entry it
 // writes can pass for one of the library's actions or another app's.
+//
+// One action runs without an operator: an application may issue a rebind link
+// under a name it declared at setup (ADR 0016). It has no session, role or
+// step-up to check; from the target on, it takes the pipeline's own steps.
 
 /** Who holds the operator role. The application decides; the library only asks. */
 export interface OperatorRoles {
@@ -137,6 +142,19 @@ export interface ListedMember {
   retired: boolean;
 }
 
+/** What an application allows one of its declared names, when it issues a rebind link with no operator. */
+export interface RebindIssuer {
+  /**
+   * Whether links may be issued under this name for a member who holds the
+   * operator role. Such a link hands over that role, and with it every member,
+   * so they are refused by default.
+   */
+  operatorRecords?: boolean;
+}
+
+/** A rebind link issued with no operator: the link value, or why none was made. */
+export type IssuedRebindLink = { ok: true; value: string } | { ok: false; refusal: "not-found" | "operator-record" };
+
 export interface OperatorsConfig<Prefix extends string = string> {
   /**
    * The passkeys `createPasskeys` built. The operator actions and the operator
@@ -153,6 +171,18 @@ export interface OperatorsConfig<Prefix extends string = string> {
    * `string` is still checked when each action runs, before its entry.
    */
   appPrefix: Prefix;
+  /**
+   * The names the application may issue a rebind link under with no operator
+   * signed in (`issueRebindLink`), each with its prefix (`acme:billing-support`)
+   * and following the same pattern as its action names. Declare none, the
+   * default, and it can issue none.
+   *
+   * Give each way of verifying a person its own name, since the name is all the
+   * operator log says of who issued the link. The log keeps it for good, and
+   * members will be able to read it in the entries on their own record, so
+   * choose names you are content for them to see, with nobody's personal data.
+   */
+  rebindIssuers?: Readonly<Record<AppName<Prefix>, RebindIssuer>>;
 }
 
 const LOWERCASE_NAME = /^[a-z][a-z0-9-]*$/;
@@ -163,7 +193,12 @@ const LOWERCASE_NAME = /^[a-z][a-z0-9-]*$/;
  * outcome; the application turns it into its answer. It adds no routing, no
  * Origin check and no status codes.
  */
-export function createOperators<const Prefix extends string>({ passkeys, roles, appPrefix }: OperatorsConfig<Prefix>) {
+export function createOperators<const Prefix extends string>({
+  passkeys,
+  roles,
+  appPrefix,
+  rebindIssuers,
+}: OperatorsConfig<Prefix>) {
   if (!LOWERCASE_NAME.test(appPrefix)) {
     throw new TypeError(
       `An app prefix is a lowercase letter, then lowercase letters, digits or hyphens: ${JSON.stringify(appPrefix)}`,
@@ -173,16 +208,23 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
   const log = operatorLog(internals.operatorLog, internals.storagePrefix);
 
   /** Whether a name is in the application's own namespace, with a name after its prefix in the prefix's own pattern. */
-  function isAppName(name: string): boolean {
+  function isAppName(name: string): name is AppName<Prefix> {
     return name.startsWith(`${appPrefix}:`) && LOWERCASE_NAME.test(name.slice(appPrefix.length + 1));
   }
 
-  /** Refuse a name the types should have kept out, such as one cast past them, before its entry is written. */
+  /** Refuse a name the types should have kept out, such as one cast past them, before any entry carries it. */
   function notAppName(what: string, name: string): TypeError {
     return new TypeError(
-      `An app's operator ${what} carries its prefix "${appPrefix}:" and a name: a lowercase letter, ` +
+      `An app's ${what} carries its prefix "${appPrefix}:" and a name: a lowercase letter, ` +
         `then lowercase letters, digits or hyphens: ${JSON.stringify(name)}`,
     );
+  }
+
+  // Copied once, so what was declared at setup stands whatever becomes of the object it came in.
+  const issuers = new Map<string, { name: AppName<Prefix>; operatorRecords: boolean }>();
+  for (const [name, allowed] of Object.entries<RebindIssuer>(rebindIssuers ?? {})) {
+    if (!isAppName(name)) throw notAppName("rebind issuer", name);
+    issuers.set(name, { name, operatorRecords: allowed.operatorRecords === true });
   }
 
   /** The caller's record id, if they hold the operator role and have stepped up; otherwise the refusal. */
@@ -214,6 +256,21 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
     if (!operator.ok) return operator;
     const { operatorId } = operator;
     if ("unlogged" in definition) return { ok: true, value: await definition.read(operatorId) };
+    const by = { kind: "operator", recordId: operatorId } as const;
+    return logged(ctx, by, definition, (found) => definition.act(found, operatorId), checkNames);
+  }
+
+  /**
+   * Find an action's target, check it, write the entry, then act: the steps
+   * every logged action takes, whoever asked for it.
+   */
+  async function logged<Result, Refusal extends string>(
+    ctx: RequestContext,
+    by: OperatorLogBy,
+    definition: Omit<PipelineAction<Result, Refusal, OperatorActionName, OperatorTargetKind>, "act">,
+    act: (found: Targeted) => Promise<Result | OperatorActionRefused<Refusal>>,
+    checkNames?: (action: string, kind: string) => void,
+  ): Promise<{ ok: true; value: Result } | { ok: false; refusal: "not-found" | Refusal }> {
     const found = await definition.target();
     if (!found) return { ok: false, refusal: "not-found" };
     const refusal = await definition.check?.(found);
@@ -223,13 +280,13 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
     const target = { kind: found.target.kind, id: found.target.id };
     checkNames?.(action, target.kind);
     await log().append({
-      operatorId,
+      by,
       action,
       target,
       ...(found.recordId ? { recordId: found.recordId } : {}),
       at: ctx.now,
     });
-    const result = await definition.act(found, operatorId);
+    const result = await act(found);
     if (result instanceof OperatorActionRefused) return { ok: false, refusal: result.refusal };
     return { ok: true, value: result };
   }
@@ -252,8 +309,8 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
   ): Promise<OperatorOutcome<Result, Refusal>> {
     if ("unlogged" in definition) return pipeline(sessionValue, ctx, definition);
     return pipeline(sessionValue, ctx, definition, (action, kind) => {
-      if (!isAppName(action)) throw notAppName("action", action);
-      if (kind !== "record" && !isAppName(kind)) throw notAppName("target kind", kind);
+      if (!isAppName(action)) throw notAppName("operator action", action);
+      if (kind !== "record" && !isAppName(kind)) throw notAppName("operator target kind", kind);
     });
   }
 
@@ -324,6 +381,37 @@ export function createOperators<const Prefix extends string>({ passkeys, roles, 
           return { link, member: await memberView(member(found)) };
         },
       });
+    },
+
+    /**
+     * A rebind link value for a record, issued by the application with no
+     * operator signed in, under a name it declared in `rebindIssuers`. A name
+     * it did not declare throws a `TypeError`. A member who holds the operator
+     * role is refused (`operator-record`) unless the name is allowed them.
+     *
+     * Whoever uses the link is signed in as that member, and the library cannot
+     * see how the application verified the person: check them first, and guard
+     * the route that calls this. It returns the link alone, not the member's
+     * state or counts, which are an operator's logged lookup. A suspended or
+     * removed member gets a link too, as from an operator, and the rebind
+     * ceremony refuses it while they are.
+     */
+    async issueRebindLink(ctx: RequestContext, issuer: AppName<Prefix>, recordId: unknown): Promise<IssuedRebindLink> {
+      const declared = issuers.get(issuer);
+      if (!declared) {
+        throw new TypeError(`An app issues a rebind link under a name it declares: ${JSON.stringify(issuer)}`);
+      }
+      return logged<string, "operator-record">(
+        ctx,
+        { kind: "app", name: declared.name },
+        {
+          action: "create-rebind-link",
+          target: () => recordById(recordId),
+          check: async (found) =>
+            !declared.operatorRecords && (await roles.isOperator(member(found))) ? "operator-record" : null,
+        },
+        (found) => internals.createRebindLink(ctx, member(found)),
+      );
     },
 
     suspend(sessionValue: string | null | undefined, ctx: RequestContext, recordId: unknown) {

@@ -34,6 +34,7 @@ export {
   type AppPrefixed,
   type BuiltInOperatorAction,
   type OperatorActionName,
+  type OperatorLogBy,
   type OperatorLogEntry,
   type OperatorTarget,
   type OperatorTargetKind,
@@ -43,6 +44,7 @@ export {
   OperatorActionRefused,
   type AppName,
   refuseAction,
+  type IssuedRebindLink,
   type ListedMember,
   type LoggedOperatorAction,
   type MemberActed,
@@ -52,6 +54,7 @@ export {
   type OperatorRoles,
   type Operators,
   type OperatorsConfig,
+  type RebindIssuer,
   type Targeted,
   type UnloggedOperatorRead,
 } from "./app-tier/operators.ts";

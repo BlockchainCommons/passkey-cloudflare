@@ -3,7 +3,7 @@
 // operator can take. No requests. What it needs from the page is in
 // operator-pane.contract.ts.
 
-import type { ListedMember, MemberSummary } from "../src/responses.ts";
+import type { ListedMember, MemberSummary, OperatorLogEntry } from "../src/responses.ts";
 import { $, row, when } from "./dom.ts";
 import type { FoundMember, OperatorOutcome, Told } from "./flows.ts";
 
@@ -11,6 +11,11 @@ function memberStatus(summary: MemberSummary): string {
   if (summary.removedAt !== null) return `Removed since ${when(summary.removedAt)}`;
   if (summary.suspendedAt !== null) return `Suspended since ${when(summary.suspendedAt)}`;
   return "Active";
+}
+
+/** Who or what acted: an operator's record id, or a name the app declared, marked as the app's. */
+function actedBy({ by }: OperatorLogEntry): string {
+  return by.kind === "operator" ? by.recordId : `${by.name} (app)`;
 }
 
 export class OperatorPane {
@@ -84,7 +89,7 @@ export class OperatorPane {
       row(["Recovery codes left", String(summary.recoveryCodesLeft)]),
       row(["Rebind link", summary.rebindLinkOutstanding ? "Outstanding" : "None"]),
     );
-    $("operator-entries").replaceChildren(...member.entries.map((e) => row([when(e.at), e.action, e.operatorId])));
+    $("operator-entries").replaceChildren(...member.entries.map((e) => row([when(e.at), e.action, actedBy(e)])));
     $("operator-member").hidden = false;
     for (const action of this.actions()) {
       action.disabled = action.value === "allow-name" ? !member.retired : summary.removedAt !== null;

@@ -5,9 +5,9 @@ import type { OperatorLog } from "./operator-log.ts";
 import type { ListedMember } from "./operators.ts";
 
 // The operator actions, kept off the `Passkeys` an application holds, so the
-// library offers them only through the operator pipeline (`createOperators`)
-// and nothing it offers is done without a log entry (ADR 0011). `createPasskeys` puts its
-// internals here when it builds its object, and `createOperators` reads them.
+// library offers them only through `createOperators` and nothing it offers is
+// done without a log entry (ADR 0011). `createPasskeys` puts its internals here
+// when it builds its object, and `createOperators` reads them.
 // This file is in none of the package's `exports` entries, so an application
 // cannot import it. A hidden symbol property would not do: any code can list
 // an object's symbols.
