@@ -63,11 +63,11 @@ The person an agent derives its authority from. Fixed when the agent is created 
 _Avoid_: owner (reserved for canvases), principal (when meaning the person behind an agent)
 
 **Capability**:
-One named kind of action on a canvas that can be granted separately, such as organize, edit or export.
+One named kind of action on an application's resource that can be granted separately, such as organize, edit or export on a canvas. The application names its capabilities and resources ([ADR 0003](docs/adr/0003-library-owns-grants-app-owns-roles.md)).
 _Avoid_: permission, scope
 
 **Grant**:
-The capabilities a controller gives one of their agents on specific canvases. An agent may act only within its grant and within its controller's current role.
+The capabilities a controller gives one of their agents on specific resources, such as canvases. An agent may act only within its grant and within its controller's current role.
 _Avoid_: delegation (for the thing given), token
 
 ## Canvas
