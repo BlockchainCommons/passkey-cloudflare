@@ -1107,7 +1107,7 @@ const INFO = {
   recordId:
     "Your record id names your identity record and never changes, even if every passkey and code does. It isn't secret. To make yourself an operator on your own deployment, add it to the OPERATOR_RECORD_IDS secret.",
   operator:
-    "A rebind link lets the member add a new passkey. Send it yourself once you've confirmed who they are; it works once, within 24 hours, and leaves their old passkeys, sessions and codes in place. You can't make one for an operator: take them off the operator list first. Suspend signs the member out everywhere and blocks sign-in, recovery and rebind links until you Resume. Remove does the same for good and retires their member name, so nobody can register it again; it can't be undone, and it refuses an operator too. Allow name again lets anyone register a retired name, on a new record; the removed member stays removed. Every action here is logged.",
+    "A rebind link lets the member add a new passkey. Send it yourself once you've confirmed who they are; it works once, within 24 hours, and leaves their old passkeys, sessions and codes in place. You can't make one for an operator: take them off the operator list first. Suspend signs the member out everywhere, ends their rebind links, and blocks sign-in, recovery and new rebind links until you Resume. Remove does the same for good and retires their member name, so nobody can register it again; it can't be undone, and it refuses an operator too. Allow name again lets anyone register a retired name, on a new record; the removed member stays removed. Every action here is logged.",
 };
 
 /** Click an info button open and shut, checking its text and aria-expanded each time. */

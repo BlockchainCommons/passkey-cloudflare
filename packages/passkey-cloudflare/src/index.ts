@@ -60,6 +60,7 @@ export {
   type Targeted,
   type UnloggedOperatorRead,
 } from "./app-tier/operators.ts";
+export type { RebindLinkRefusal } from "./app-tier/operator-access.ts";
 export type { CeremonyFailure } from "./failures.ts";
 export { REFUSAL_BODY, REFUSAL_STATUS, type Ceremony } from "./refusal.ts";
 export {

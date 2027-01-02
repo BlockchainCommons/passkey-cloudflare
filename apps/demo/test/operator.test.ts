@@ -329,6 +329,26 @@ describe("a rebind link for an operator's record", () => {
   });
 });
 
+describe("a rebind link for a suspended or removed member", () => {
+  it("is refused with its own answer for each, and leaves no link and no entry", async () => {
+    const { operator, personName, personId } = await deployment();
+
+    for (const [path, error] of [
+      ["/operator/suspend", "member suspended"],
+      ["/operator/remove", "member removed"],
+    ] as const) {
+      await operator.json(operator.post(path, { recordId: personId }));
+      const refused = await operator.post("/operator/rebind-links", { recordId: personId });
+      expect(refused.status, path).toBe(409);
+      expect(await refused.json(), path).toEqual({ error });
+    }
+
+    const member = await operator.json(operator.post("/operator/lookup", { memberName: personName }));
+    expect(member.summary.rebindLinkOutstanding).toBe(false);
+    expect(member.entries.map((e: any) => e.action)).toEqual(["suspend", "remove", "lookup"]);
+  });
+});
+
 describe("an operator action when the app cannot tell whether the record is an operator's", () => {
   it("is refused with its own answer for a rebind link and a removal", async () => {
     const { operator, personName, personId } = await deployment({

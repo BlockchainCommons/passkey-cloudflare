@@ -72,6 +72,13 @@ type NoPasskey = Cancelled | AlreadyRegistered | NotFocused;
 
 export type OperatorAction = "rebind" | "suspend" | "resume" | "remove" | "allow-name";
 
+/** Why an operator action was refused, where the app tells the reasons apart. */
+export type OperatorActionRefusal =
+  | { result: "operator-record" }
+  | { result: "operator-unknown" }
+  | { result: "member-suspended" }
+  | { result: "member-removed" };
+
 const OPERATOR_PATHS: Record<OperatorAction, string> = {
   rebind: "/operator/rebind-links",
   suspend: "/operator/suspend",
@@ -269,12 +276,13 @@ export class DemoClient {
   /**
    * Act on a member a lookup found. A rebind link and a removal are refused
    * for an operator's record (`operator-record`), and when the app cannot tell
-   * whether it is one (`operator-unknown`).
+   * whether it is one (`operator-unknown`). A rebind link is also refused for
+   * a suspended member (`member-suspended`) and a removed one (`member-removed`).
    */
   async operatorAction(
     action: OperatorAction,
     member: { memberName: string; recordId: string },
-  ): Promise<Ok<OperatorActed> | { result: "operator-record" } | { result: "operator-unknown" } | Cancelled | Refused> {
+  ): Promise<Ok<OperatorActed> | OperatorActionRefusal | Cancelled | Refused> {
     // Allowing acts on the name, which no longer resolves to the removed record afterwards.
     const body = action === "allow-name" ? { memberName: member.memberName } : { recordId: member.recordId };
     const response = await this.gated(OPERATOR_PATHS[action], body);
@@ -283,6 +291,8 @@ export class DemoClient {
       const error = await errorOf(response);
       if (error === "operator record") return { result: "operator-record" };
       if (error === "operator unknown") return { result: "operator-unknown" };
+      if (error === "member suspended") return { result: "member-suspended" };
+      if (error === "member removed") return { result: "member-removed" };
     }
     return this.answer<OperatorActed>(response);
   }

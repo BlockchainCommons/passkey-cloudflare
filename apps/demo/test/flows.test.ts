@@ -250,6 +250,23 @@ describe("the demo's flows", () => {
     });
   });
 
+  it("tell why a suspended or a removed member gets no rebind link", async () => {
+    const { operator, personName, personId } = await signedIn();
+    const member = { memberName: personName, recordId: personId };
+    const flows = flowsOn(operator);
+
+    expect(await flows.operatorAction("suspend", member)).toMatchObject({ result: "member" });
+    expect(await flows.operatorAction("rebind", member)).toEqual({
+      result: "noted",
+      note: `No rebind link was made: ${personName} is suspended. Resume them first.`,
+    });
+    expect(await flows.operatorAction("remove", member)).toMatchObject({ result: "member" });
+    expect(await flows.operatorAction("rebind", member)).toEqual({
+      result: "noted",
+      note: `No rebind link was made: ${personName} is removed, and a removed member can't be sent one.`,
+    });
+  });
+
   it("tell that the app cannot say whether the member is an operator, in the action's own words", async () => {
     const { operator, personName, personId } = await signedIn({
       operatorRoles: (call) => ({ ...operatorRolesFromSecret(call), recordRole: async () => "unknown" }),

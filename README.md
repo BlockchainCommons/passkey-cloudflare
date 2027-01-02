@@ -67,6 +67,7 @@ and from the WebAuthn Level 3 credential record.
 * **One refusal for every failure.** A ceremony refused for its passkey, code or link gets the same response whatever the cause, no sooner than a measured timing floor. Only an internal log records the cause.
 * **Operators see state and counts, not device detail.** They can list member names, but see a member's state and counts one member at a time, and each such lookup is logged. This is no privacy guarantee: an operator runs the deployment and can read its storage directly.
 * **Every rebind link is logged with who issued it.** The entry names the operator or, when the application issued the link, a name the application declared.
+* **Suspending a member ends their rebind links.** They do not work again when the member is resumed. Using one link ends the others too.
 
 [`docs/architecture.md`](docs/architecture.md) explains these practices, maps the gist's main requirements to the code and the tests that check them, says where the library departs from the gist, and lists what an application has to do itself.
 
@@ -120,7 +121,8 @@ step-up, and sessions, including logging out elsewhere or
 everywhere. Operators can look up a member or list every member, issue
 a rebind link, suspend and resume, remove, and allow a retired member
 name again, and every operator action is logged. They cannot make a
-rebind link for an operator, or remove one. An application can also
+rebind link for an operator, or remove one, and no link is made for a
+suspended or removed member. An application can also
 issue a rebind link without an operator, under a name it declares;
 the demo declares none. The canvas, agents and signed
 artifacts come later. The API is not stable yet, and the library is

@@ -4,7 +4,7 @@ import { CHALLENGE_LIFETIME_MS, challengeStores } from "./app-tier/challenges.ts
 import { providerName } from "./app-tier/aaguid-names.ts";
 import { credentialLabels, parseLabel, randomLabel } from "./app-tier/labels.ts";
 import { memberNameRegistry } from "./app-tier/member-names.ts";
-import { keepOperatorInternals } from "./app-tier/operator-access.ts";
+import { keepOperatorInternals, type MadeRebindLink } from "./app-tier/operator-access.ts";
 import { isValidMemberName, memberNameKey } from "./member-name-rules.ts";
 import { DEFAULT_RATE_LIMITS, rateLimiters, type RateLimits } from "./app-tier/rate-limit.ts";
 import type { CredentialPublicKey } from "./cose-key.ts";
@@ -973,11 +973,12 @@ export function createPasskeys(bindings: PasskeyBindings, config: PasskeyConfig)
       return isValidMemberName(memberName) ? names().allowRetired(memberName) : null;
     },
 
-    async createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<string> {
+    async createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<MadeRebindLink> {
       const token = await mintRebindToken(recordId);
       const done = await record(recordId).createRebindToken(token.tokenHash, ctx.now);
-      if (!done.ok) throw new PasskeyError("not-found");
-      return token.value;
+      if (done.ok) return { ok: true, link: token.value };
+      if (done.cause === "unknown-record") throw new PasskeyError("not-found");
+      return { ok: false, refusal: done.cause };
     },
 
     async recordSummary(recordId: RecordId): Promise<RecordSummary> {

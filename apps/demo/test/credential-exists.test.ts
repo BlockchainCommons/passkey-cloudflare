@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dumpDurableState } from "./durable-state.ts";
+import { boundState } from "./durable-state.ts";
 import { failuresOn, globalFailuresFrom } from "./failure-log.ts";
 import { refusal, testApp, uniqueName, type TestApp } from "./harness.ts";
 
@@ -16,25 +16,6 @@ async function holder(app: TestApp) {
   const browser = app.browser();
   const { recordId } = await browser.register(uniqueName("holder"));
   return { browser, recordId, credentialId: browser.authenticator.credentials.at(-1)!.id };
-}
-
-/**
- * What the identity layer and the labels hold at rest, leaving out what a
- * refused ceremony writes without binding anything: the record's failure log
- * and recovery attempts, and labels minted for the ceremony that name no
- * credential.
- */
-async function boundState(): Promise<string> {
-  const dump = await dumpDurableState(["IDENTITY_RECORDS", "CREDENTIAL_INDEX", "CREDENTIAL_LABELS"]);
-  return dump
-    .split("\n")
-    .filter(
-      (line) =>
-        !line.startsWith("IDENTITY_RECORDS failures ") &&
-        !line.startsWith("IDENTITY_RECORDS recovery_attempts ") &&
-        !(line.startsWith("CREDENTIAL_LABELS labels ") && line.includes(" credential_id=null ")),
-    )
-    .join("\n");
 }
 
 /** The holder still logs in with the passkey, so its index entry still names the holder's record. */

@@ -143,7 +143,7 @@ Who is an operator is the application's decision. What an operator does runs thr
 
 The application answers two questions about the role: whether the caller holds it, and whether a given record does, whoever is asking. The second may be "cannot tell". A rebind link and a removal are refused for an operator's record, and when the application cannot tell; suspending and resuming an operator are not. The one exception is a link issued under a declared name that the application allows operator records, described [below](#recovering-a-member-without-an-operator).
 
-A rebind link lets a person who has lost everything bind a new passkey to the same record. It works once and lasts 24 hours.
+A rebind link lets a person who has lost everything bind a new passkey to the same record. It works once and lasts 24 hours. Using one ends the member's other links, and suspending or resuming the member ends them all. None is made for a suspended or removed member ([ADR 0017](adr/0017-a-suspension-or-a-use-ends-a-members-rebind-links.md), `test/rebind-link-ends.test.ts`).
 
 ## What an application has to do
 
@@ -167,6 +167,8 @@ A host that has checked a locked-out customer against its own records can issue 
 - A link for an operator's own record is refused unless the application allows that name to issue one (`operatorRecords: true`). Under a name not allowed them, a link for any record is also refused when the application's roles answer that they cannot tell whether it is an operator's. Nobody is signed in on this route, so roles that know only the caller's role must answer that.
 - A locked-out operator is recovered in one of two ways: take them off the operator role, then issue the link as for any member; or use a name allowed operator records. A host that has to recover a deployment's only operator, and cannot change who holds the role, must allow one.
 - The link has to reach the person through a contact the host has verified. A deployment that knows people only by their passkeys holds no such contact unless the application keeps one.
+- A suspended or removed member is refused a link, with a reason that says which. An operator has to resume a suspended member first: no declared name can.
+- To end a link sent to the wrong place, have an operator suspend the member and then resume them. That also signs them out everywhere. Making a new link leaves the old one working.
 - Members will be able to read the declared names in the log entries on their own record, once that is built.
 
 ### Setting up the first operator from a script
@@ -214,6 +216,8 @@ This table says how far each claim has been checked:
 | Rate limits | executed |
 | An operator action is logged before it runs | executed |
 | A rebind link works once, for 24 hours | executed |
+| A suspension, a resume or the use of another link ends a rebind link | executed |
+| A rebind link is refused for a suspended or removed member | executed |
 | A rebind link and a removal are refused for an operator's record, or when the application cannot tell; a name allowed operator records still issues a link | executed |
 | An approval is a signature over the application's digest | executed, and vectors for its SSH form |
 | Recovery-code text, labels and the library's own encoders | vectors |

@@ -5,6 +5,7 @@ import {
   type OperatorRecordRefusal,
   type OperatorRefusal,
   type OperatorRoles,
+  type RebindLinkRefusal,
   type RecordId,
 } from "passkey-cloudflare";
 import { error, json, originChecked, type Call, type Handler, type PostRoute } from "./http.ts";
@@ -53,7 +54,7 @@ export function operatorRolesFromSecret(call: Call): OperatorRoles {
 }
 
 /** Why an operator action was refused: the pipeline's refusals, and the built-in actions' own. */
-type Refused = OperatorRefusal | OperatorRecordRefusal | "name-not-retired";
+type Refused = OperatorRefusal | OperatorRecordRefusal | RebindLinkRefusal | "name-not-retired";
 
 /** The answer for each refusal, apart from `not-found`, whose message the route gives. */
 const REFUSED: Record<Exclude<Refused, "not-found">, [status: number, message: string]> = {
@@ -62,6 +63,8 @@ const REFUSED: Record<Exclude<Refused, "not-found">, [status: number, message: s
   "step-up-required": [403, "step-up-required"],
   "operator-record": [409, "operator record"],
   "operator-unknown": [409, "operator unknown"],
+  suspended: [409, "member suspended"],
+  removed: [409, "member removed"],
   "name-not-retired": [409, "name not retired"],
 };
 

@@ -11,7 +11,7 @@ import {
 } from "passkey-cloudflare";
 import { identityRecords, operatorLog } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
-import { rejecting } from "./failing-namespaces.ts";
+import { overriding, rejecting } from "./failing-namespaces.ts";
 import { ORIGIN, testApp, uniqueName, type Browser } from "./harness.ts";
 
 // The library's operator pipeline as an application uses it for an action of
@@ -546,6 +546,90 @@ describe("roles that cannot tell whether a record is an operator's", () => {
     expect(await log().list()).toHaveLength(1);
     expect(await linkOutstanding(operatorId)).toBe(true);
   });
+});
+
+describe("a rebind link for a suspended or removed member", () => {
+  type Change = "suspend" | "remove";
+  const STATES: [state: string, changes: Change[], refusal: "suspended" | "removed"][] = [
+    ["suspended", ["suspend"], "suspended"],
+    ["removed", ["remove"], "removed"],
+    ["both suspended and removed", ["suspend", "remove"], "removed"],
+  ];
+
+  /**
+   * A deployment whose app declares two names, one of them allowed operator
+   * records, on `bindings`. `change` suspends or removes a record on its own
+   * object, so it writes no entry, and `makers` are the three ways to make a link.
+   */
+  async function making(bindings: (deployed: Awaited<ReturnType<typeof deployment>>) => typeof env = () => env) {
+    const deployed = await deployment();
+    const { operator, person, ctx } = deployed;
+    const operators = createOperators({
+      passkeys: deployed.passkeysOn(bindings(deployed)),
+      roles: deployed.roles,
+      appPrefix: "acme",
+      rebindIssuers: { "acme:billing-support": {}, "acme:host-recovery": { operatorRecords: true } },
+    });
+    const makers = {
+      operator: (recordId: RecordId) => operators.createRebindLink(operator.session, ctx(operator), recordId),
+      "declared name": (recordId: RecordId) =>
+        operators.issueRebindLink(ctx(person), "acme:billing-support", recordId),
+      "name allowed operator records": (recordId: RecordId) =>
+        operators.issueRebindLink(ctx(person), "acme:host-recovery", recordId),
+    };
+    return { ...deployed, makers };
+  }
+
+  const change = async (storagePrefix: string, recordId: RecordId, changes: Change[]) => {
+    const record = identityRecords(env.IDENTITY_RECORDS, storagePrefix)(recordId);
+    for (const method of changes) expect((await record[method](Date.now())).ok).toBe(true);
+  };
+
+  it.each(STATES)("is refused when they are %s, leaving no entry and no link", async (_state, changes, refusal) => {
+    const { app, personId, makers, log, linkOutstanding } = await making();
+    await change(app.storagePrefix, personId, changes);
+
+    for (const [maker, make] of Object.entries(makers)) {
+      expect(await make(personId), maker).toEqual({ ok: false, refusal });
+    }
+
+    expect(await log().list()).toEqual([]);
+    expect(await linkOutstanding(personId)).toBe(false);
+  });
+
+  it("is refused as an operator's record first, where those are refused", async () => {
+    const { app, unsteppedId, makers, log } = await making();
+    await change(app.storagePrefix, unsteppedId, ["suspend"]);
+
+    expect(await makers.operator(unsteppedId)).toEqual({ ok: false, refusal: "operator-record" });
+    expect(await makers["declared name"](unsteppedId)).toEqual({ ok: false, refusal: "operator-record" });
+    expect(await makers["name allowed operator records"](unsteppedId)).toEqual({ ok: false, refusal: "suspended" });
+    expect(await log().list()).toEqual([]);
+  });
+
+  it.each(STATES)(
+    "is not made when they become %s after the check, and the entry stands for an undone action",
+    async (_state, changes, refusal) => {
+      for (const maker of ["operator", "declared name", "name allowed operator records"] as const) {
+        const { personId, makers, log, linkOutstanding } = await making(({ app, log, personId }) => ({
+          ...env,
+          OPERATOR_LOG: overriding(env.OPERATOR_LOG, {
+            append: async (entry) => {
+              await log().append(entry);
+              await change(app.storagePrefix, personId, changes);
+            },
+          }),
+        }));
+
+        expect(await makers[maker](personId), maker).toEqual({ ok: false, refusal });
+
+        expect(await log().list(), maker).toEqual([
+          expect.objectContaining({ action: "create-rebind-link", recordId: personId }),
+        ]);
+        expect(await linkOutstanding(personId), maker).toBe(false);
+      }
+    },
+  );
 });
 
 describe("an app's operator roles", () => {

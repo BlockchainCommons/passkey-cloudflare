@@ -1,7 +1,7 @@
-import type { RecordSummary } from "../identity/record.ts";
+import { unavailableState, type RecordSummary } from "../identity/record.ts";
 import { isRecordId, type RecordId } from "../identity/secrets.ts";
 import { PasskeyError, type Passkeys, type RequestContext } from "../passkeys.ts";
-import { operatorInternals } from "./operator-access.ts";
+import { operatorInternals, type RebindLinkRefusal } from "./operator-access.ts";
 import {
   operatorLog,
   type BuiltInOperatorAction,
@@ -195,7 +195,7 @@ export interface RebindIssuer {
 /** A rebind link issued with no operator: the link value, or why none was made. */
 export type IssuedRebindLink =
   | { ok: true; value: string }
-  | { ok: false; refusal: "not-found" | OperatorRecordRefusal };
+  | { ok: false; refusal: "not-found" | OperatorRecordRefusal | RebindLinkRefusal };
 
 export interface OperatorsConfig<Prefix extends string = string> {
   /**
@@ -371,6 +371,24 @@ export function createOperators<const Prefix extends string>({
     return refusal as TargetRefusal<Action>;
   }
 
+  /** Why no rebind link is made for a member as they now stand, or null to go ahead. */
+  async function rebindLinkRefusal(recordId: RecordId): Promise<RebindLinkRefusal | null> {
+    return unavailableState(await internals.recordSummary(recordId));
+  }
+
+  /**
+   * Make a rebind link once its entry is written. The member can be suspended
+   * or removed between the check and here; the record then refuses, and the
+   * entry stands for an undone action.
+   */
+  async function makeRebindLink(
+    ctx: RequestContext,
+    recordId: RecordId,
+  ): Promise<string | OperatorActionRefused<RebindLinkRefusal>> {
+    const made = await internals.createRebindLink(ctx, recordId);
+    return made.ok ? made.link : refuseAction(made.refusal);
+  }
+
   /** Run one of the library's own actions through the pipeline, its target held to the target rule first. */
   function builtIn<Result, Action extends BuiltInOperatorAction, Refusal extends string = never>(
     sessionValue: string | null | undefined,
@@ -437,15 +455,18 @@ export function createOperators<const Prefix extends string>({
      * A rebind link value for a record, and the member as it now stands.
      * Refused for anyone who holds the operator role, the caller included
      * (`operator-record`), or who may (`operator-unknown`): whoever used the
-     * link would hold it too.
+     * link would hold it too. Refused for a member who is `suspended`, who must
+     * be resumed first, or `removed`, for whom no link could ever work.
      */
     createRebindLink(sessionValue: string | null | undefined, ctx: RequestContext, recordId: unknown) {
       return builtIn(sessionValue, ctx, {
         action: "create-rebind-link",
         target: () => recordById(recordId),
-        act: async (found): Promise<MemberActed & { link: string }> => {
-          const link = await internals.createRebindLink(ctx, member(found));
-          return { link, member: await memberView(member(found)) };
+        check: (found) => rebindLinkRefusal(member(found)),
+        act: async (found) => {
+          const link = await makeRebindLink(ctx, member(found));
+          if (link instanceof OperatorActionRefused) return link;
+          return { link, member: await memberView(member(found)) } satisfies MemberActed & { link: string };
         },
       });
     },
@@ -455,30 +476,31 @@ export function createOperators<const Prefix extends string>({
      * operator signed in, under a name it declared in `rebindIssuers`. A name
      * it did not declare throws a `TypeError`. Unless the name is allowed
      * operator records, a member who holds the operator role is refused
-     * (`operator-record`), and so is one who may (`operator-unknown`).
+     * (`operator-record`), and so is one who may (`operator-unknown`). Under any
+     * name, a `suspended` or `removed` member is refused, as from an operator.
      *
      * Whoever uses the link is signed in as that member, and the library cannot
      * see how the application verified the person: check them first, and guard
-     * the route that calls this. It returns the link alone, not the member's
-     * state or counts, which are an operator's logged lookup. A suspended or
-     * removed member gets a link too, as from an operator, and the rebind
-     * ceremony refuses it while they are.
+     * the route that calls this. With a link it returns nothing else of
+     * the member; their counts are an operator's logged lookup. A refusal does
+     * say that they are suspended or removed, and writes no entry.
      */
     async issueRebindLink(ctx: RequestContext, issuer: AppName<Prefix>, recordId: unknown): Promise<IssuedRebindLink> {
       const declared = issuers.get(issuer);
       if (!declared) {
         throw new TypeError(`An app issues a rebind link under a name it declares: ${JSON.stringify(issuer)}`);
       }
-      return logged<string, OperatorRecordRefusal>(
+      return logged<string, OperatorRecordRefusal | RebindLinkRefusal>(
         ctx,
         { kind: "app", name: declared.name },
         {
           action: "create-rebind-link",
           target: () => recordById(recordId),
           check: async (found) =>
-            declared.operatorRecords ? null : targetRefusal("create-rebind-link", member(found)),
+            (declared.operatorRecords ? null : await targetRefusal("create-rebind-link", member(found))) ??
+            (await rebindLinkRefusal(member(found))),
         },
-        (found) => internals.createRebindLink(ctx, member(found)),
+        (found) => makeRebindLink(ctx, member(found)),
       );
     },
 

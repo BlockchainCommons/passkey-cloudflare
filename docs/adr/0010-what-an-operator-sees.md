@@ -24,3 +24,4 @@ None of this is a privacy guarantee against an operator. An operator runs the de
 - An operator view that shows state or counts for many members at once, or any device detail, is ruled out. A new operator view says which tier its data is on before it is built.
 - The member list holds names only, and an operator finds a member's state and counts by looking that member up from it.
 - `memberNames()` reads the whole name registry in one call, with no paging. A listing makes no call to any member's identity record, so it does not grow by one Durable Object call per member.
+- One refusal shows a single tier-1 fact with no entry: asking for a rebind link for a suspended or removed member is refused with a reason that says which ([ADR 0017](0017-a-suspension-or-a-use-ends-a-members-rebind-links.md)).

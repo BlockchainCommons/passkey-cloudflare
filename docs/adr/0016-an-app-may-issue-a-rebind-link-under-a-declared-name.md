@@ -24,6 +24,7 @@ An application may issue a rebind link for a member with no operator signed in, 
 
 - An operator log entry names who or what acted: an operator's record, or a declared name.
 - When members are shown the operator log entries on their own record, links issued this way are included, with the declared name. Applications choose names they are content for members to read.
-- The operator check runs when the link is issued. A member who becomes an operator while a link is outstanding can still be rebound with it, for up to 24 hours.
+- The operator check runs when the link is issued. A member who becomes an operator while a link is outstanding can still be rebound with it, for up to 24 hours, unless the link is ended first ([ADR 0017](0017-a-suspension-or-a-use-ends-a-members-rebind-links.md)).
+- No link is issued for a suspended or removed member, under any name. The application is told which they are, so a route that passes the reason on reveals it.
 - The call covers rebind links only. Every other built-in operator action, lookups included, still needs an operator.
 - An entry under a declared name has no person behind it to sign it. If operator actions are later signed, or need several operators' approval, that design has to say what happens to links issued this way.

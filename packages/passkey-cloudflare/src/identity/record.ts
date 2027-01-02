@@ -77,6 +77,16 @@ export interface RecordSummary {
   rebindLinkOutstanding: boolean;
 }
 
+/** The states in which a record takes part in nothing. */
+export type UnavailableState = "suspended" | "removed";
+
+/** Why a record with these states takes part in nothing, or null if it can. Removal is for good, so it comes first. */
+export function unavailableState(state: Pick<RecordSummary, "suspendedAt" | "removedAt">): UnavailableState | null {
+  if (state.removedAt !== null) return "removed";
+  if (state.suspendedAt !== null) return "suspended";
+  return null;
+}
+
 /** A credential's transports, as its `transports` column stores them. */
 function parseTransports(stored: string): string[] {
   return JSON.parse(stored) as string[];
@@ -295,9 +305,7 @@ export class IdentityRecord<Env = unknown> extends DurableObject<Env> {
   private unavailableCause(): "unknown-record" | "removed" | "suspended" | null {
     const record = this.recordRow();
     if (!record) return "unknown-record";
-    if (record.removed_at !== null) return "removed";
-    if (record.suspended_at !== null) return "suspended";
-    return null;
+    return unavailableState({ suspendedAt: record.suspended_at, removedAt: record.removed_at });
   }
 
   /** Complete a login: accept the verified assertion and mint a session, in one transaction. */
@@ -556,9 +564,13 @@ export class IdentityRecord<Env = unknown> extends DurableObject<Env> {
     });
   }
 
-  /** Store a single-use rebind token for this record. */
-  createRebindToken(tokenHash: string, now: number): RecordResult {
-    if (!this.recordRow()) return { ok: false, cause: "unknown-record" };
+  /**
+   * Store a single-use rebind token for this record, leaving any others live.
+   * Refused while the record is suspended or removed.
+   */
+  createRebindToken(tokenHash: string, now: number): RecordResult<{}, "unknown-record" | UnavailableState> {
+    const refused = this.unavailableCause();
+    if (refused) return { ok: false, cause: refused };
     this.sql.exec(
       "INSERT INTO rebind_tokens (token_hash, created_at, expires_at) VALUES (?, ?, ?)",
       tokenHash,
@@ -581,7 +593,15 @@ export class IdentityRecord<Env = unknown> extends DurableObject<Env> {
     return live ? this.descriptors() : null;
   }
 
-  /** Redeem a rebind token: bind the new credential and mint a session, in one transaction. */
+  /** End every rebind link not yet used (ADR 0017). Runs inside the caller's transaction. */
+  private endRebindLinks(): void {
+    this.sql.exec("DELETE FROM rebind_tokens WHERE used_at IS NULL");
+  }
+
+  /**
+   * Redeem a rebind token: bind the new credential, mint a session and end the
+   * record's other rebind links, in one transaction. A refusal ends none.
+   */
   rebind(input: { tokenHash: string; credential: VerifiedCredential; session: NewSession; now: number }): RecordResult {
     const refused = this.unavailableCause();
     if (refused) return { ok: false, cause: refused };
@@ -595,13 +615,14 @@ export class IdentityRecord<Env = unknown> extends DurableObject<Env> {
         )
         .toArray();
       if (used.length === 0) return { ok: false, cause: "bad-rebind-link" };
+      this.endRebindLinks();
       this.insertCredential(input.credential, input.now);
       this.insertSession(input.session, input.now);
       return { ok: true };
     });
   }
 
-  /** Suspend the principal: end all its sessions and refuse its logins. Returns the sessions ended. */
+  /** Suspend the principal: end all its sessions and rebind links, and refuse its logins. Returns the sessions ended. */
   suspend(now: number): RecordResult<{ sessionIds: string[] }> {
     return this.markAndEndSessions("suspended_at", now);
   }
@@ -615,20 +636,29 @@ export class IdentityRecord<Env = unknown> extends DurableObject<Env> {
     return this.markAndEndSessions("removed_at", now);
   }
 
-  /** Set a state column, keeping an earlier time, and end every session, in one transaction. */
+  /**
+   * Set a state column, keeping an earlier time, and end every session, in one
+   * transaction. A suspension ends the rebind links too, since a resume would
+   * make them work again; a removal is for good, and refuses them as they are.
+   */
   private markAndEndSessions(column: "suspended_at" | "removed_at", now: number): RecordResult<{ sessionIds: string[] }> {
     if (!this.recordRow()) return { ok: false, cause: "unknown-record" };
     return this.ctx.storage.transactionSync(() => {
       this.sql.exec(`UPDATE record SET ${column} = COALESCE(${column}, ?)`, now);
+      if (column === "suspended_at") this.endRebindLinks();
       const sessionIds = this.sql.exec<{ id: string }>("DELETE FROM sessions RETURNING id").toArray().map((r) => r.id);
       return { ok: true as const, sessionIds };
     });
   }
 
+  /** Lift a suspension, ending any rebind link still unused, in one transaction, so that none outlives it. */
   resume(): RecordResult {
     if (!this.recordRow()) return { ok: false, cause: "unknown-record" };
-    this.sql.exec("UPDATE record SET suspended_at = NULL");
-    return { ok: true };
+    return this.ctx.storage.transactionSync((): RecordResult => {
+      this.endRebindLinks();
+      this.sql.exec("UPDATE record SET suspended_at = NULL");
+      return { ok: true };
+    });
   }
 
   /** Replace every recovery code for a stepped-up session. */

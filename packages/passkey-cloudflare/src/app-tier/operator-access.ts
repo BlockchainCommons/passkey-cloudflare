@@ -1,4 +1,4 @@
-import type { RecordSummary } from "../identity/record.ts";
+import type { RecordSummary, UnavailableState } from "../identity/record.ts";
 import type { RecordId } from "../identity/secrets.ts";
 import type { RequestContext } from "../passkeys.ts";
 import type { OperatorLog } from "./operator-log.ts";
@@ -11,6 +11,12 @@ import type { ListedMember } from "./operators.ts";
 // This file is in none of the package's `exports` entries, so an application
 // cannot import it. A hidden symbol property would not do: any code can list
 // an object's symbols.
+
+/** Why no rebind link is made for a member: they are suspended, or removed for good. */
+export type RebindLinkRefusal = UnavailableState;
+
+/** A rebind link value the record stored, or why it would not. */
+export type MadeRebindLink = { ok: true; link: string } | { ok: false; refusal: RebindLinkRefusal };
 
 /** What the operator pipeline needs from a `Passkeys` that no application code can reach. */
 export interface OperatorInternals {
@@ -33,8 +39,8 @@ export interface OperatorInternals {
    * the name is not retired.
    */
   allowRetiredMemberName(memberName: string): Promise<RecordId | null>;
-  /** Create a single-use, expiring rebind link value for a record. */
-  createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<string>;
+  /** Create a single-use, expiring rebind link value for a record, unless it is suspended or removed. */
+  createRebindLink(ctx: RequestContext, recordId: RecordId): Promise<MadeRebindLink>;
   /**
    * A record's state and counts, read without the member's session.
    *
@@ -46,7 +52,7 @@ export interface OperatorInternals {
    * the software.
    */
   recordSummary(recordId: RecordId): Promise<RecordSummary>;
-  /** Suspend a principal: its sessions end now and its logins are refused. */
+  /** Suspend a principal: its sessions and rebind links end now and its logins are refused. */
   suspend(ctx: RequestContext, recordId: RecordId): Promise<void>;
   /**
    * Remove a principal, for good: its sessions end now, every ceremony is
@@ -54,7 +60,7 @@ export interface OperatorInternals {
    * name that a failed earlier removal left unretired.
    */
   remove(ctx: RequestContext, recordId: RecordId): Promise<void>;
-  /** Lift a suspension. A removed principal stays removed. */
+  /** Lift a suspension, which brings back no rebind link. A removed principal stays removed. */
   resume(recordId: RecordId): Promise<void>;
 }
 

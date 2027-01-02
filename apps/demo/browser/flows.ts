@@ -53,8 +53,8 @@ function notDone(outcome: Cancelled | AlreadyRegistered | Refused, refused: stri
   return outcome.result === "cancelled" ? told(cancelled, true) : told(refused);
 }
 
-/** How each operator action is told when it is refused because the member is, or may be, an operator. */
-const REFUSED_FOR_OPERATORS: Record<OperatorAction, { cannot: string; undone: string }> = {
+/** How each operator action is told when it is refused for who or what the member is: an operator, say, or suspended. */
+const REFUSED_ACTIONS: Record<OperatorAction, { cannot: string; undone: string }> = {
   rebind: { cannot: "be sent a rebind link", undone: "No rebind link was made" },
   suspend: { cannot: "be suspended", undone: "Nobody was suspended" },
   resume: { cannot: "be resumed", undone: "Nobody was resumed" },
@@ -308,12 +308,20 @@ export class Flows {
     const acted = await this.client.operatorAction(action, member);
     if (acted.result === "cancelled") return CANCELLED;
     if (acted.result === "operator-record") {
-      const { cannot } = REFUSED_FOR_OPERATORS[action];
+      const { cannot } = REFUSED_ACTIONS[action];
       return { result: "noted", note: `Operators can't ${cannot}. Take them off the operator list first.` };
     }
     if (acted.result === "operator-unknown") {
-      const { undone } = REFUSED_FOR_OPERATORS[action];
+      const { undone } = REFUSED_ACTIONS[action];
       return { result: "noted", note: `${undone}: the app can't tell whether ${memberName} is an operator.` };
+    }
+    if (acted.result === "member-suspended") {
+      const { undone } = REFUSED_ACTIONS[action];
+      return { result: "noted", note: `${undone}: ${memberName} is suspended. Resume them first.` };
+    }
+    if (acted.result === "member-removed") {
+      const { undone } = REFUSED_ACTIONS[action];
+      return { result: "noted", note: `${undone}: ${memberName} is removed, and a removed member can't be sent one.` };
     }
     if (acted.result !== "ok") return refusedNote(acted);
     const note = acted.link

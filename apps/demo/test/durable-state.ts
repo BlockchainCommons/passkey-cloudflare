@@ -52,3 +52,25 @@ export async function dumpDurableState(namespaces: readonly NamespaceName[] = AL
   }
   return lines.join("\n");
 }
+
+/**
+ * What the identity layer and the labels hold at rest, leaving out what a
+ * refused ceremony writes without binding anything: the record's failure log
+ * and recovery attempts, and labels minted for the ceremony that name no
+ * credential. A ceremony refused at its commit leaves its label bound, naming
+ * no passkey, so a test of one reads the identity layer alone.
+ */
+export async function boundState(
+  stores: readonly NamespaceName[] = ["IDENTITY_RECORDS", "CREDENTIAL_INDEX", "CREDENTIAL_LABELS"],
+): Promise<string> {
+  const dump = await dumpDurableState(stores);
+  return dump
+    .split("\n")
+    .filter(
+      (line) =>
+        !line.startsWith("IDENTITY_RECORDS failures ") &&
+        !line.startsWith("IDENTITY_RECORDS recovery_attempts ") &&
+        !(line.startsWith("CREDENTIAL_LABELS labels ") && line.includes(" credential_id=null ")),
+    )
+    .join("\n");
+}
