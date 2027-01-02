@@ -48,6 +48,28 @@ describe("operators named by member name", () => {
     expect(result.lookupStatus).toBe(403);
   });
 
+  it("are refused a rebind link and a removal, like an operator the secret lists", async () => {
+    const [byName, bySecret, member] = [uniqueName("listed"), uniqueName("bysecret"), uniqueName("member")];
+    const app = testApp({
+      operatorRoles: operatorRolesFromSecretOrMemberNames,
+      vars: { OPERATOR_MEMBER_NAMES: byName },
+    });
+    const operator = app.browser();
+    const { recordId: byNameId } = await operator.register(byName);
+    const { recordId: bySecretId } = await app.browser().register(bySecret);
+    const { recordId: memberId } = await app.browser().register(member);
+    app.vars.OPERATOR_RECORD_IDS = bySecretId;
+    await operator.stepUp();
+    const statuses = async (recordId: string) => [
+      (await operator.post("/operator/rebind-links", { recordId })).status,
+      (await operator.post("/operator/remove", { recordId })).status,
+    ];
+
+    expect(await statuses(byNameId)).toEqual([409, 409]);
+    expect(await statuses(bySecretId)).toEqual([409, 409]);
+    expect(await statuses(memberId)).toEqual([200, 200]);
+  });
+
   it("leave the secret working on a non-production entry", async () => {
     const app = testApp({ operatorRoles: operatorRolesFromSecretOrMemberNames });
     const person = app.browser();

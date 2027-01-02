@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { DemoClient, type Authenticator, type GetMode } from "../browser/demo-client.ts";
+import { operatorRolesFromSecret } from "../src/operator.ts";
 import { ALREADY_REGISTERED, Flows, MAKING_PASSKEY, STEPPING_UP } from "../browser/flows.ts";
 import { APPLE_PASSWORDS_AAGUID } from "./aaguids.ts";
 import { softwareAuthenticator, type Browser } from "./browser.ts";
-import { testApp, uniqueName } from "./harness.ts";
+import { testApp, uniqueName, type HarnessOptions } from "./harness.ts";
 
 const SITE = "passkeydemo.gordianstack.com";
 
@@ -23,8 +24,8 @@ const declining: Partial<Authenticator> = {
 };
 
 /** A signed-in person whose session has not stepped up, and an operator who can look them up. */
-async function signedIn() {
-  const app = testApp();
+async function signedIn(options: HarnessOptions = {}) {
+  const app = testApp(options);
   const operator = app.browser();
   const { recordId: operatorId } = await operator.register(uniqueName("operator"));
   app.vars.OPERATOR_RECORD_IDS = operatorId;
@@ -232,6 +233,37 @@ describe("the demo's flows", () => {
 
     expect(found).toMatchObject({ result: "member", member: { memberName: personName, recordId: personId }, note: "" });
     expect(await flowsOn(operator).lookUpMember(uniqueName())).toEqual({ result: "noted", note: "No such member" });
+  });
+
+  it("tell why an operator's record gets no rebind link and no removal, in the action's own words", async () => {
+    const { app, operator, personName, personId } = await signedIn();
+    app.vars.OPERATOR_RECORD_IDS += `,${personId}`;
+    const member = { memberName: personName, recordId: personId };
+
+    expect(await flowsOn(operator).operatorAction("rebind", member)).toEqual({
+      result: "noted",
+      note: "Operators can't be sent a rebind link. Take them off the operator list first.",
+    });
+    expect(await flowsOn(operator).operatorAction("remove", member)).toEqual({
+      result: "noted",
+      note: "Operators can't be removed. Take them off the operator list first.",
+    });
+  });
+
+  it("tell that the app cannot say whether the member is an operator, in the action's own words", async () => {
+    const { operator, personName, personId } = await signedIn({
+      operatorRoles: (call) => ({ ...operatorRolesFromSecret(call), recordRole: async () => "unknown" }),
+    });
+    const member = { memberName: personName, recordId: personId };
+
+    expect(await flowsOn(operator).operatorAction("rebind", member)).toEqual({
+      result: "noted",
+      note: `No rebind link was made: the app can't tell whether ${personName} is an operator.`,
+    });
+    expect(await flowsOn(operator).operatorAction("remove", member)).toEqual({
+      result: "noted",
+      note: `Nothing was removed: the app can't tell whether ${personName} is an operator.`,
+    });
   });
 
   it("tell a revoked passkey's holder to delete it from the provider it names, else their security key, or else their password manager", async () => {

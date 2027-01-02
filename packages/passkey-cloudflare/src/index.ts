@@ -50,11 +50,13 @@ export {
   type MemberActed,
   type MemberView,
   type OperatorOutcome,
+  type OperatorRecordRefusal,
   type OperatorRefusal,
   type OperatorRoles,
   type Operators,
   type OperatorsConfig,
   type RebindIssuer,
+  type RecordRole,
   type Targeted,
   type UnloggedOperatorRead,
 } from "./app-tier/operators.ts";

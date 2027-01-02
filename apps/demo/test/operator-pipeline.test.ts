@@ -4,7 +4,10 @@ import {
   createPasskeys,
   type LoggedOperatorAction,
   type OperatorLogEntry,
+  type OperatorRoles,
+  type Passkeys,
   type RecordId,
+  type RecordRole,
 } from "passkey-cloudflare";
 import { identityRecords, operatorLog } from "passkey-cloudflare/testing/stores";
 import { describe, expect, it } from "vitest";
@@ -39,13 +42,22 @@ async function deployment() {
     });
   const passkeys = passkeysOn(env);
   const log = operatorLog(env.OPERATOR_LOG, app.storagePrefix);
-  const roles = { isOperator: async (recordId: RecordId) => recordId === operatorId || recordId === unsteppedId };
+  const isListed = (recordId: RecordId) => recordId === operatorId || recordId === unsteppedId;
+  const roles: OperatorRoles = {
+    callerIsOperator: async (recordId) => isListed(recordId),
+    recordRole: async (recordId) => (isListed(recordId) ? "operator" : "not-operator"),
+  };
   const operators = createOperators({ passkeys, roles, appPrefix: "forge" });
   /** The request context for one browser's request, as the app would build it. */
   const ctx = (browser: Browser) =>
     passkeys.context(
       new Request(ORIGIN, { headers: { "CF-Connecting-IP": browser.ip, "User-Agent": browser.userAgent } }),
     );
+  /** A record's state and counts. Reading them writes no entry. */
+  const summary = async (recordId: RecordId) =>
+    (await identityRecords(env.IDENTITY_RECORDS, app.storagePrefix)(recordId).summary(now))!;
+  /** Whether a member has a rebind link outstanding. */
+  const linkOutstanding = async (recordId: RecordId) => (await summary(recordId)).rebindLinkOutstanding;
   /** The operator, as a log entry names who acted. */
   const by = { kind: "operator", recordId: operatorId as RecordId } as const;
   return {
@@ -54,6 +66,7 @@ async function deployment() {
     operatorId: operatorId as RecordId,
     by,
     unsteppedOperator,
+    unsteppedId: unsteppedId as RecordId,
     person,
     personName,
     personId,
@@ -63,6 +76,8 @@ async function deployment() {
     operators,
     log,
     ctx,
+    summary,
+    linkOutstanding,
   };
 }
 
@@ -289,7 +304,7 @@ describe("an app's own operator action", () => {
 
   it("refuses an app prefix that is not a short lowercase name", async () => {
     const { passkeys } = await deployment();
-    const roles = { isOperator: async () => false };
+    const roles: OperatorRoles = { callerIsOperator: async () => false, recordRole: async () => "not-operator" };
     for (const appPrefix of ["", "Forge", "forge:", "for ge", "1forge"]) {
       expect(() => createOperators({ passkeys, roles, appPrefix }), JSON.stringify(appPrefix)).toThrow(/prefix/);
     }
@@ -340,11 +355,7 @@ describe("a rebind link an app issues with no operator", () => {
       appPrefix: "acme",
       rebindIssuers: { "acme:billing-support": {}, "acme:host-recovery": { operatorRecords: true } },
     });
-    /** Whether a member has a rebind link outstanding. Reading it writes no entry. */
-    const linkOutstanding = async (recordId: RecordId) =>
-      (await identityRecords(env.IDENTITY_RECORDS, deployed.app.storagePrefix)(recordId).summary(Date.now()))!
-        .rebindLinkOutstanding;
-    return { ...deployed, operators, linkOutstanding };
+    return { ...deployed, operators };
   }
 
   /** The entry a link issued under a declared name leaves. */
@@ -448,6 +459,106 @@ describe("a rebind link an app issues with no operator", () => {
     const operators = createOperators({ passkeys, roles, appPrefix: "acme", rebindIssuers });
     rebindIssuers["acme:added-later"] = {};
     await expect(operators.issueRebindLink(ctx(person), "acme:added-later", personId)).rejects.toThrow(TypeError);
+  });
+});
+
+describe("an operator action on an operator's record", () => {
+  it("makes no rebind link for another operator or for the caller, and writes no entry", async () => {
+    const { operator, operatorId, unsteppedId, operators, log, ctx, linkOutstanding } = await deployment();
+
+    for (const recordId of [unsteppedId, operatorId]) {
+      expect(await operators.createRebindLink(operator.session, ctx(operator), recordId)).toEqual({
+        ok: false,
+        refusal: "operator-record",
+      });
+      expect(await linkOutstanding(recordId)).toBe(false);
+    }
+    expect(await log().list()).toEqual([]);
+  });
+
+  it("suspends and resumes another operator, ending their sessions, with an entry for each", async () => {
+    const { operator, by, unsteppedOperator, unsteppedId, operators, log, ctx } = await deployment();
+
+    const suspended = await operators.suspend(operator.session, ctx(operator), unsteppedId);
+
+    expect(suspended).toMatchObject({
+      ok: true,
+      value: { member: { summary: { suspendedAt: expect.any(Number), sessions: 0 } } },
+    });
+    expect((await unsteppedOperator.get("/me")).status).toBe(401);
+    const resumed = await operators.resume(operator.session, ctx(operator), unsteppedId);
+    expect(resumed).toMatchObject({ ok: true, value: { member: { summary: { suspendedAt: null } } } });
+    expect((await unsteppedOperator.login()).recordId).toBe(unsteppedId);
+    const target = { kind: "record", id: unsteppedId };
+    expect(await log().listFor(unsteppedId)).toEqual(
+      ["suspend", "resume"].map((action) => expect.objectContaining({ by, action, target })),
+    );
+  });
+});
+
+describe("roles that cannot tell whether a record is an operator's", () => {
+  /** Operators whose roles know the caller, and answer `role` for any record. */
+  async function answering(role: unknown) {
+    const deployed = await deployment();
+    const operators = createOperators({
+      passkeys: deployed.passkeys,
+      roles: { ...deployed.roles, recordRole: async () => role as RecordRole },
+      appPrefix: "acme",
+      rebindIssuers: { "acme:billing-support": {} },
+    });
+    return { ...deployed, operators };
+  }
+
+  // The last ones are no answer the types allow: a value cast past them lets nothing through.
+  it.each(["unknown", undefined, null, false, true, "", "member"])(
+    "refuse a rebind link and a removal when they answer %j, leaving no entry",
+    async (role) => {
+      const { operator, person, personId, operators, log, ctx, summary } = await answering(role);
+      const unchanged = await summary(personId);
+
+      const refusals = [
+        await operators.createRebindLink(operator.session, ctx(operator), personId),
+        await operators.remove(operator.session, ctx(operator), personId),
+        await operators.issueRebindLink(ctx(person), "acme:billing-support", personId),
+      ];
+
+      expect(refusals).toEqual(Array(3).fill({ ok: false, refusal: "operator-unknown" }));
+      expect(await log().list()).toEqual([]);
+      expect(unchanged).toMatchObject({ rebindLinkOutstanding: false, removedAt: null });
+      expect(await summary(personId)).toEqual(unchanged);
+    },
+  );
+
+  it("are not asked under a name allowed operator records, which issues a link for an operator", async () => {
+    const { person, operatorId, passkeys, roles, log, ctx, linkOutstanding } = await deployment();
+    const asked: RecordId[] = [];
+    const operators = createOperators({
+      passkeys,
+      roles: { ...roles, recordRole: async (recordId) => (asked.push(recordId), "unknown") },
+      appPrefix: "acme",
+      rebindIssuers: { "acme:host-recovery": { operatorRecords: true } },
+    });
+
+    const issued = await operators.issueRebindLink(ctx(person), "acme:host-recovery", operatorId);
+
+    expect(issued).toEqual({ ok: true, value: expect.stringContaining(`${operatorId}.`) });
+    expect(asked).toEqual([]);
+    expect(await log().list()).toHaveLength(1);
+    expect(await linkOutstanding(operatorId)).toBe(true);
+  });
+});
+
+describe("an app's operator roles", () => {
+  it("answer both questions, or do not compile", () => {
+    void ((passkeys: Passkeys) => {
+      const callerIsOperator = async () => true;
+      const recordRole = async () => "not-operator" as const;
+      createOperators({ passkeys, roles: { callerIsOperator, recordRole }, appPrefix: "acme" });
+      // @ts-expect-error Roles say whether a given record is an operator's, whoever is asking.
+      createOperators({ passkeys, roles: { callerIsOperator }, appPrefix: "acme" });
+      // @ts-expect-error Roles say whether the caller is an operator.
+      createOperators({ passkeys, roles: { recordRole }, appPrefix: "acme" });
+    });
   });
 });
 

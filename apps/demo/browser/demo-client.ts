@@ -266,16 +266,24 @@ export class DemoClient {
     return this.answer<{ members: ListedMember[] }>(response);
   }
 
-  /** Act on a member a lookup found. An operator's own record cannot be removed: `operator-record`. */
+  /**
+   * Act on a member a lookup found. A rebind link and a removal are refused
+   * for an operator's record (`operator-record`), and when the app cannot tell
+   * whether it is one (`operator-unknown`).
+   */
   async operatorAction(
     action: OperatorAction,
     member: { memberName: string; recordId: string },
-  ): Promise<Ok<OperatorActed> | { result: "operator-record" } | Cancelled | Refused> {
+  ): Promise<Ok<OperatorActed> | { result: "operator-record" } | { result: "operator-unknown" } | Cancelled | Refused> {
     // Allowing acts on the name, which no longer resolves to the removed record afterwards.
     const body = action === "allow-name" ? { memberName: member.memberName } : { recordId: member.recordId };
     const response = await this.gated(OPERATOR_PATHS[action], body);
     if (!(response instanceof Response)) return response;
-    if (!response.ok && (await errorOf(response)) === "operator record") return { result: "operator-record" };
+    if (!response.ok) {
+      const error = await errorOf(response);
+      if (error === "operator record") return { result: "operator-record" };
+      if (error === "operator unknown") return { result: "operator-unknown" };
+    }
     return this.answer<OperatorActed>(response);
   }
 

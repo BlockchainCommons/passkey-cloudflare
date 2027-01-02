@@ -75,8 +75,8 @@ and from the WebAuthn Level 3 credential record.
 The library proves that a request comes from someone holding a passkey bound to an identity record. It rests on these parties, each trusted for something different:
 
 * **Cloudflare** runs the code and can see every request and all storage.
-* **The operator** runs the deployment. They can read storage directly (see Design Practices), and they can rebind a new passkey to an identity record after checking the person out of band. Every operator action is logged, but the log is written by the same deployment.
-* **The application** decides who is an operator. If it declares names for issuing rebind links without one, it also decides how a person is verified before a link is made. A mistake in that check, or a leak of the secret that guards the route, lets someone take over a member's account.
+* **The operator** runs the deployment. They can read storage directly (see Design Practices), and they can rebind a new passkey to an identity record, unless it is an operator's, after checking the person out of band. Every operator action is logged, but the log is written by the same deployment.
+* **The application** decides who is an operator, and says so for any record, not only the caller's. Where it cannot tell, a rebind link or a removal is refused, except a link issued under a name it allows operator records. If it declares names for issuing rebind links without one, it also decides how a person is verified before a link is made. A mistake in that check, or a leak of the secret that guards the route, lets someone take over a member's account.
 * **The server** issues each ceremony's challenge and serves the page that runs it. An authenticator shows no content, so a passkey signs whatever the page asks for: a compromised server can show a person one payload to approve and ask their passkey to sign another.
 * **The browser** asserts the origin of each ceremony. The passkey provider (Apple Passwords, Google Password Manager, a password manager or a security key) holds the private key. For a synced passkey, so does the account it syncs through.
 
@@ -119,9 +119,10 @@ security key) and revoking them, recovery codes and their rotation,
 step-up, and sessions, including logging out elsewhere or
 everywhere. Operators can look up a member or list every member, issue
 a rebind link, suspend and resume, remove, and allow a retired member
-name again, and every operator action is logged. An application can
-also issue a rebind link without an operator, under a name it
-declares; the demo declares none. The canvas, agents and signed
+name again, and every operator action is logged. They cannot make a
+rebind link for an operator, or remove one. An application can also
+issue a rebind link without an operator, under a name it declares;
+the demo declares none. The canvas, agents and signed
 artifacts come later. The API is not stable yet, and the library is
 not yet published to npm: use it from this repository.
 
@@ -215,6 +216,8 @@ A deployment on fresh storage starts with no operator, since record ids are new.
 1. Register on the deployed demo, open Settings, and copy the record id from Account details.
 2. From `apps/demo`, run `npx wrangler secret put OPERATOR_RECORD_IDS` and paste it.
 3. Wait for the new version: the secret takes effect only once the edge serves the version it created. Reload Settings until the operator section shows, or check that `GET /me` answers `"operator": true`.
+
+An operator who has lost every passkey and recovery code cannot be sent a rebind link while they are listed. Take their record id out of `OPERATOR_RECORD_IDS`, have another operator make the link, and put the id back once they are signed in. An application that declares a name allowed operator records can issue the link under that name instead; the demo declares none.
 
 ## Financial Support
 

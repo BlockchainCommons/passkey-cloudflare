@@ -1,5 +1,5 @@
-import type { OperatorRoles } from "passkey-cloudflare";
-import { listFrom, operatorRolesFromSecret } from "./operator.ts";
+import type { OperatorRoles, RecordId } from "passkey-cloudflare";
+import { listedInSecret, listFrom, operatorRolesWhere } from "./operator.ts";
 import type { Call } from "./http.ts";
 
 // Operators named by member name, for Workers that are never the deployed
@@ -10,20 +10,16 @@ import type { Call } from "./http.ts";
 // it imports, and scripts/check-production-bundle.ts fails if this code
 // reaches the production bundle.
 
-/** The operator role as the `OPERATOR_MEMBER_NAMES` var grants it: a comma-separated list of member names. */
-function operatorRolesFromMemberNames({ env, passkeys }: Call): OperatorRoles {
+/** Whether the `OPERATOR_MEMBER_NAMES` var, a comma-separated list of member names, names a record's member. */
+function listedByMemberName({ env, passkeys }: Call): (recordId: RecordId) => Promise<boolean> {
   const memberNames = listFrom(env.OPERATOR_MEMBER_NAMES);
-  return {
-    isOperator: async (recordId) =>
-      (await Promise.all(memberNames.map((name) => passkeys.resolveMemberName(name)))).includes(recordId),
-  };
+  return async (recordId) =>
+    (await Promise.all(memberNames.map((name) => passkeys.resolveMemberName(name)))).includes(recordId);
 }
 
 /** The operator role from either the `OPERATOR_RECORD_IDS` secret or the `OPERATOR_MEMBER_NAMES` var. */
 export function operatorRolesFromSecretOrMemberNames(call: Call): OperatorRoles {
-  const bySecret = operatorRolesFromSecret(call);
-  const byMemberName = operatorRolesFromMemberNames(call);
-  return {
-    isOperator: async (recordId) => (await bySecret.isOperator(recordId)) || byMemberName.isOperator(recordId),
-  };
+  const bySecret = listedInSecret(call);
+  const byMemberName = listedByMemberName(call);
+  return operatorRolesWhere(async (recordId) => (await bySecret(recordId)) || byMemberName(recordId));
 }

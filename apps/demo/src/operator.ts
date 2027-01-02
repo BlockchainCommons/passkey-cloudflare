@@ -2,8 +2,10 @@ import {
   createOperators,
   sessionValueFrom,
   type OperatorOutcome,
+  type OperatorRecordRefusal,
   type OperatorRefusal,
   type OperatorRoles,
+  type RecordId,
 } from "passkey-cloudflare";
 import { error, json, originChecked, type Call, type Handler, type PostRoute } from "./http.ts";
 import type { ListedMember, MemberView, OperatorActed, OperatorLogEntry } from "./responses.ts";
@@ -27,14 +29,31 @@ export function listFrom(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
-/** The operator role as the `OPERATOR_RECORD_IDS` secret grants it: a comma-separated list of record ids. */
-export function operatorRolesFromSecret({ env }: Call): OperatorRoles {
+/**
+ * Roles for an application that can look up whether any record is an
+ * operator's, as this one can: both questions have the one answer, and it is
+ * never `unknown`.
+ */
+export function operatorRolesWhere(isOperator: (recordId: RecordId) => Promise<boolean>): OperatorRoles {
+  return {
+    callerIsOperator: isOperator,
+    recordRole: async (recordId) => ((await isOperator(recordId)) ? "operator" : "not-operator"),
+  };
+}
+
+/** Whether the `OPERATOR_RECORD_IDS` secret, a comma-separated list of record ids, names a record. */
+export function listedInSecret({ env }: Call): (recordId: RecordId) => Promise<boolean> {
   const ids = new Set(listFrom(env.OPERATOR_RECORD_IDS));
-  return { isOperator: async (recordId) => ids.has(recordId) };
+  return async (recordId) => ids.has(recordId);
+}
+
+/** The operator role as the `OPERATOR_RECORD_IDS` secret grants it. */
+export function operatorRolesFromSecret(call: Call): OperatorRoles {
+  return operatorRolesWhere(listedInSecret(call));
 }
 
 /** Why an operator action was refused: the pipeline's refusals, and the built-in actions' own. */
-type Refused = OperatorRefusal | "operator-record" | "name-not-retired";
+type Refused = OperatorRefusal | OperatorRecordRefusal | "name-not-retired";
 
 /** The answer for each refusal, apart from `not-found`, whose message the route gives. */
 const REFUSED: Record<Exclude<Refused, "not-found">, [status: number, message: string]> = {
@@ -42,6 +61,7 @@ const REFUSED: Record<Exclude<Refused, "not-found">, [status: number, message: s
   "not-operator": [403, "not an operator"],
   "step-up-required": [403, "step-up-required"],
   "operator-record": [409, "operator record"],
+  "operator-unknown": [409, "operator unknown"],
   "name-not-retired": [409, "name not retired"],
 };
 

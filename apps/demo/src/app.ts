@@ -220,7 +220,7 @@ function routes(roles: OperatorRolesFor): Routes {
       json({
         recordId: principal.recordId,
         memberName: await call.passkeys.memberName(principal.recordId),
-        operator: await roles(call).isOperator(principal.recordId),
+        operator: await roles(call).callerIsOperator(principal.recordId),
       } satisfies Me),
     ),
 

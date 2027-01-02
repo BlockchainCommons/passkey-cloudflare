@@ -24,13 +24,32 @@ import {
 // under a name it declared at setup (ADR 0016). It has no session, role or
 // step-up to check; from the target on, it takes the pipeline's own steps.
 
-/** Who holds the operator role. The application decides; the library only asks. */
+/** Whether a record holds the operator role, or `unknown` when the application cannot tell. */
+export type RecordRole = "operator" | "not-operator" | "unknown";
+
+/**
+ * Who holds the operator role. The application decides; the library only asks,
+ * and it asks two questions, because "no" stops a caller but lets an action on
+ * a record go ahead.
+ */
 export interface OperatorRoles {
-  isOperator(recordId: RecordId): Promise<boolean>;
+  /** Whether the signed-in caller, whose record this is, holds the operator role. */
+  callerIsOperator(recordId: RecordId): Promise<boolean>;
+  /**
+   * Whether the record an action is about to act on holds the operator role,
+   * whoever is asking, and when nobody is signed in (`issueRebindLink`). An
+   * application that knows only its caller's role answers `unknown`, never
+   * `not-operator`: some actions take a record over or remove it, and refuse
+   * one that is, or may be, an operator's.
+   */
+  recordRole(recordId: RecordId): Promise<RecordRole>;
 }
 
 /** Why the pipeline refused an action before its entry was written. */
 export type OperatorRefusal = "not-logged-in" | "not-operator" | "step-up-required" | "not-found";
+
+/** Why an action that refuses an operator's record did: it is one, or the application cannot tell. */
+export type OperatorRecordRefusal = "operator-record" | "operator-unknown";
 
 /** An operator action's outcome: its result, or a named refusal (the pipeline's, or the action's own). */
 export type OperatorOutcome<Result, Refusal extends string = never> =
@@ -96,11 +115,31 @@ export type LoggedOperatorAction<
   Prefix extends string = string,
 > = PipelineAction<Result, Refusal, AppName<Prefix>, "record" | AppName<Prefix>>;
 
+/**
+ * Which built-in actions refuse an operator's record. A rebind link hands the
+ * role to whoever uses it, and a removal cannot be undone, so an operator is
+ * taken off the role first. Suspend goes ahead: it is how a deployment stops an
+ * operator whose passkey was stolen.
+ */
+const OPERATOR_RECORDS = {
+  lookup: "allowed",
+  "create-rebind-link": "refused",
+  suspend: "allowed",
+  resume: "allowed",
+  remove: "refused",
+  "allow-name": "allowed",
+} as const satisfies Record<BuiltInOperatorAction, "allowed" | "refused">;
+
+/** The refusals an action's target can meet under `OPERATOR_RECORDS`. */
+type TargetRefusal<Action extends BuiltInOperatorAction> = (typeof OPERATOR_RECORDS)[Action] extends "refused"
+  ? OperatorRecordRefusal
+  : never;
+
 /** A library action: a plain name, on a member's record. */
-type BuiltInAction<Result, Refusal extends string = never> = PipelineAction<
+type BuiltInAction<Result, Refusal extends string, Action extends BuiltInOperatorAction> = PipelineAction<
   Result,
   Refusal,
-  BuiltInOperatorAction,
+  Action,
   "record"
 >;
 
@@ -147,13 +186,16 @@ export interface RebindIssuer {
   /**
    * Whether links may be issued under this name for a member who holds the
    * operator role. Such a link hands over that role, and with it every member,
-   * so they are refused by default.
+   * so they are refused by default. When true, the roles are not asked whether
+   * the member holds it.
    */
   operatorRecords?: boolean;
 }
 
 /** A rebind link issued with no operator: the link value, or why none was made. */
-export type IssuedRebindLink = { ok: true; value: string } | { ok: false; refusal: "not-found" | "operator-record" };
+export type IssuedRebindLink =
+  | { ok: true; value: string }
+  | { ok: false; refusal: "not-found" | OperatorRecordRefusal };
 
 export interface OperatorsConfig<Prefix extends string = string> {
   /**
@@ -162,7 +204,7 @@ export interface OperatorsConfig<Prefix extends string = string> {
    * were built with; the `Passkeys` interface itself carries no operator action.
    */
   passkeys: Passkeys;
-  /** Who holds the operator role, for this request. */
+  /** Who holds the operator role: whether this request's caller does, and whether any given record does. */
   roles: OperatorRoles;
   /**
    * The prefix the application's own action names and target kinds carry: a
@@ -234,7 +276,7 @@ export function createOperators<const Prefix extends string>({
   ): Promise<{ ok: true; operatorId: RecordId } | { ok: false; refusal: OperatorRefusal }> {
     const principal = await passkeys.authenticate(sessionValue);
     if (!principal) return { ok: false, refusal: "not-logged-in" };
-    if (!(await roles.isOperator(principal.recordId))) return { ok: false, refusal: "not-operator" };
+    if (!(await roles.callerIsOperator(principal.recordId))) return { ok: false, refusal: "not-operator" };
     try {
       await passkeys.requireStepUp(ctx, sessionValue);
     } catch (e) {
@@ -314,13 +356,33 @@ export function createOperators<const Prefix extends string>({
     });
   }
 
-  /** Run one of the library's own actions through the pipeline. */
-  function builtIn<Result, Refusal extends string = never>(
+  /**
+   * The target rule: an action that refuses an operator's record goes ahead
+   * only when the application says plainly that the record is not one.
+   */
+  async function targetRefusal<Action extends BuiltInOperatorAction>(
+    action: Action,
+    recordId: RecordId,
+  ): Promise<TargetRefusal<Action> | null> {
+    if (OPERATOR_RECORDS[action] === "allowed") return null;
+    const role = await roles.recordRole(recordId);
+    if (role === "not-operator") return null;
+    const refusal: OperatorRecordRefusal = role === "operator" ? "operator-record" : "operator-unknown";
+    return refusal as TargetRefusal<Action>;
+  }
+
+  /** Run one of the library's own actions through the pipeline, its target held to the target rule first. */
+  function builtIn<Result, Action extends BuiltInOperatorAction, Refusal extends string = never>(
     sessionValue: string | null | undefined,
     ctx: RequestContext,
-    definition: BuiltInAction<Result, Refusal>,
-  ): Promise<OperatorOutcome<Result, Refusal>> {
-    return pipeline(sessionValue, ctx, definition);
+    definition: BuiltInAction<Result, Refusal, Action>,
+  ): Promise<OperatorOutcome<Result, Refusal | TargetRefusal<Action>>> {
+    return pipeline<Result, Refusal | TargetRefusal<Action>>(sessionValue, ctx, {
+      ...definition,
+      async check(found: Targeted<"record">) {
+        return (await targetRefusal(definition.action, member(found))) ?? (await definition.check?.(found)) ?? null;
+      },
+    });
   }
 
   /** What an operator sees of a member. */
@@ -371,7 +433,12 @@ export function createOperators<const Prefix extends string>({
       });
     },
 
-    /** A rebind link value for a record, and the member as it now stands. */
+    /**
+     * A rebind link value for a record, and the member as it now stands.
+     * Refused for anyone who holds the operator role, the caller included
+     * (`operator-record`), or who may (`operator-unknown`): whoever used the
+     * link would hold it too.
+     */
     createRebindLink(sessionValue: string | null | undefined, ctx: RequestContext, recordId: unknown) {
       return builtIn(sessionValue, ctx, {
         action: "create-rebind-link",
@@ -386,8 +453,9 @@ export function createOperators<const Prefix extends string>({
     /**
      * A rebind link value for a record, issued by the application with no
      * operator signed in, under a name it declared in `rebindIssuers`. A name
-     * it did not declare throws a `TypeError`. A member who holds the operator
-     * role is refused (`operator-record`) unless the name is allowed them.
+     * it did not declare throws a `TypeError`. Unless the name is allowed
+     * operator records, a member who holds the operator role is refused
+     * (`operator-record`), and so is one who may (`operator-unknown`).
      *
      * Whoever uses the link is signed in as that member, and the library cannot
      * see how the application verified the person: check them first, and guard
@@ -401,14 +469,14 @@ export function createOperators<const Prefix extends string>({
       if (!declared) {
         throw new TypeError(`An app issues a rebind link under a name it declares: ${JSON.stringify(issuer)}`);
       }
-      return logged<string, "operator-record">(
+      return logged<string, OperatorRecordRefusal>(
         ctx,
         { kind: "app", name: declared.name },
         {
           action: "create-rebind-link",
           target: () => recordById(recordId),
           check: async (found) =>
-            !declared.operatorRecords && (await roles.isOperator(member(found))) ? "operator-record" : null,
+            declared.operatorRecords ? null : targetRefusal("create-rebind-link", member(found)),
         },
         (found) => internals.createRebindLink(ctx, member(found)),
       );
@@ -436,13 +504,14 @@ export function createOperators<const Prefix extends string>({
       });
     },
 
-    /** Remove a member, refused (`operator-record`) for anyone who holds the operator role. */
+    /**
+     * Remove a member. Refused for anyone who holds the operator role
+     * (`operator-record`) or who may (`operator-unknown`).
+     */
     remove(sessionValue: string | null | undefined, ctx: RequestContext, recordId: unknown) {
       return builtIn(sessionValue, ctx, {
         action: "remove",
         target: () => recordById(recordId),
-        // An operator is taken off the role before they can be removed.
-        check: async (found) => ((await roles.isOperator(member(found))) ? "operator-record" : null),
         act: async (found): Promise<MemberActed> => {
           await internals.remove(ctx, member(found));
           // Removal retires the name the record holds, unless it was allowed again before.

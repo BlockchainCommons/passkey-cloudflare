@@ -141,6 +141,8 @@ In an approval, a signed-in person's passkey signs a payload the application cho
 
 Who is an operator is the application's decision. What an operator does runs through one pipeline in the library, which checks the role and the step-up, finds what is acted on, writes a log entry, and only then acts ([ADR 0011](adr/0011-library-owns-the-operator-pipeline.md), `test/operator-pipeline.test.ts`). Two reads write no entry: the list of member names and the log itself. Operators see a member's state and counts one member at a time, and never device detail ([ADR 0010](adr/0010-what-an-operator-sees.md)). This limits what the application shows an operator. Someone who runs a deployment can still read its storage.
 
+The application answers two questions about the role: whether the caller holds it, and whether a given record does, whoever is asking. The second may be "cannot tell". A rebind link and a removal are refused for an operator's record, and when the application cannot tell; suspending and resuming an operator are not. The one exception is a link issued under a declared name that the application allows operator records, described [below](#recovering-a-member-without-an-operator).
+
 A rebind link lets a person who has lost everything bind a new passkey to the same record. It works once and lasts 24 hours.
 
 ## What an application has to do
@@ -162,7 +164,8 @@ The README's [Deploying](../README.md#deploying) section covers setup: the relyi
 A host that has checked a locked-out customer against its own records can issue a rebind link with no operator signed in. It declares a name for that way of checking people, such as `acme:billing-support`, when it builds `createOperators`, and calls `issueRebindLink` from a route of its own, guarded by a secret that each deployment has to itself. The log entry is written under that name before the link is made ([ADR 0016](adr/0016-an-app-may-issue-a-rebind-link-under-a-declared-name.md)).
 
 - The library cannot see how the person was checked. Whoever holds the route's secret can take over members' accounts.
-- A link for an operator's own record is refused unless the application allows that name to issue one. A host that has to recover a deployment's only operator must allow it.
+- A link for an operator's own record is refused unless the application allows that name to issue one (`operatorRecords: true`). Under a name not allowed them, a link for any record is also refused when the application's roles answer that they cannot tell whether it is an operator's. Nobody is signed in on this route, so roles that know only the caller's role must answer that.
+- A locked-out operator is recovered in one of two ways: take them off the operator role, then issue the link as for any member; or use a name allowed operator records. A host that has to recover a deployment's only operator, and cannot change who holds the role, must allow one.
 - The link has to reach the person through a contact the host has verified. A deployment that knows people only by their passkeys holds no such contact unless the application keeps one.
 - Members will be able to read the declared names in the log entries on their own record, once that is built.
 
@@ -211,6 +214,7 @@ This table says how far each claim has been checked:
 | Rate limits | executed |
 | An operator action is logged before it runs | executed |
 | A rebind link works once, for 24 hours | executed |
+| A rebind link and a removal are refused for an operator's record, or when the application cannot tell; a name allowed operator records still issues a link | executed |
 | An approval is a signature over the application's digest | executed, and vectors for its SSH form |
 | Recovery-code text, labels and the library's own encoders | vectors |
 | The WebAuthn parser's own CBOR and base64url | none directly; the ceremonies exercise them |

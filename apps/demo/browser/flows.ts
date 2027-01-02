@@ -53,6 +53,15 @@ function notDone(outcome: Cancelled | AlreadyRegistered | Refused, refused: stri
   return outcome.result === "cancelled" ? told(cancelled, true) : told(refused);
 }
 
+/** How each operator action is told when it is refused because the member is, or may be, an operator. */
+const REFUSED_FOR_OPERATORS: Record<OperatorAction, { cannot: string; undone: string }> = {
+  rebind: { cannot: "be sent a rebind link", undone: "No rebind link was made" },
+  suspend: { cannot: "be suspended", undone: "Nobody was suspended" },
+  resume: { cannot: "be resumed", undone: "Nobody was resumed" },
+  remove: { cannot: "be removed", undone: "Nothing was removed" },
+  "allow-name": { cannot: "have their name allowed again", undone: "The name was not allowed again" },
+};
+
 /** What the pane in front says while an action steps up. */
 export const STEPPING_UP = "Asking for your passkey…";
 /** What the pane in front says before register, recover and rebind ask the browser to make a passkey. */
@@ -299,7 +308,12 @@ export class Flows {
     const acted = await this.client.operatorAction(action, member);
     if (acted.result === "cancelled") return CANCELLED;
     if (acted.result === "operator-record") {
-      return { result: "noted", note: "Operators can't be removed. Take them off the operator list first." };
+      const { cannot } = REFUSED_FOR_OPERATORS[action];
+      return { result: "noted", note: `Operators can't ${cannot}. Take them off the operator list first.` };
+    }
+    if (acted.result === "operator-unknown") {
+      const { undone } = REFUSED_FOR_OPERATORS[action];
+      return { result: "noted", note: `${undone}: the app can't tell whether ${memberName} is an operator.` };
     }
     if (acted.result !== "ok") return refusedNote(acted);
     const note = acted.link

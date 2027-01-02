@@ -8,6 +8,7 @@ import {
   type RevocationEvent,
 } from "passkey-cloudflare";
 import { operatorLog } from "passkey-cloudflare/testing/stores";
+import { operatorRolesFromSecret } from "../src/operator.ts";
 import { counting, rejecting } from "./failing-namespaces.ts";
 import { refusal, testApp, uniqueName, type Browser, type HarnessOptions, type TestApp } from "./harness.ts";
 
@@ -301,6 +302,48 @@ describe("removal", () => {
       expect(member).toMatchObject({ retired: false, summary: { removedAt: null, sessions: 1 } });
       expect(member.entries.filter((e: any) => e.action === "remove")).toEqual([]);
     }
+  });
+});
+
+describe("a rebind link for an operator's record", () => {
+  it("is refused, the operator's own included, and leaves no link and no entry", async () => {
+    const { app, operator, operatorId } = await deployment();
+    const other = app.browser();
+    const otherName = uniqueName("operator");
+    const { recordId: otherOperatorId } = await other.register(otherName);
+    app.vars.OPERATOR_RECORD_IDS = `${operatorId}, ${otherOperatorId}`;
+    const { memberName: ownName } = await operator.json(operator.get("/me"));
+
+    for (const [recordId, memberName] of [
+      [operatorId, ownName],
+      [otherOperatorId, otherName],
+    ]) {
+      const refused = await operator.post("/operator/rebind-links", { recordId });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: "operator record" });
+
+      const member = await operator.json(operator.post("/operator/lookup", { memberName }));
+      expect(member.summary.rebindLinkOutstanding).toBe(false);
+      expect(member.entries.filter((e: any) => e.action === "create-rebind-link")).toEqual([]);
+    }
+  });
+});
+
+describe("an operator action when the app cannot tell whether the record is an operator's", () => {
+  it("is refused with its own answer for a rebind link and a removal", async () => {
+    const { operator, personName, personId } = await deployment({
+      operatorRoles: (call) => ({ ...operatorRolesFromSecret(call), recordRole: async () => "unknown" }),
+    });
+
+    for (const path of ["/operator/rebind-links", "/operator/remove"]) {
+      const refused = await operator.post(path, { recordId: personId });
+      expect(refused.status, path).toBe(409);
+      expect(await refused.json(), path).toEqual({ error: "operator unknown" });
+    }
+
+    const member = await operator.json(operator.post("/operator/lookup", { memberName: personName }));
+    expect(member.summary).toMatchObject({ rebindLinkOutstanding: false, removedAt: null });
+    expect(member.entries.map((e: any) => e.action)).toEqual(["lookup"]);
   });
 });
 
