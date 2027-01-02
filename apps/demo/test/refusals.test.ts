@@ -1,5 +1,7 @@
+import { CHALLENGE_LIFETIME_MS } from "passkey-cloudflare";
 import { describe, expect, it } from "vitest";
 import type { Tamper } from "passkey-cloudflare/testing";
+import { globalFailuresFrom } from "./failure-log.ts";
 import { refusal, testApp, uniqueName, type Browser } from "./harness.ts";
 
 const REFUSAL = '{"error":"ceremony refused"}';
@@ -47,6 +49,28 @@ describe("a login is refused when the assertion", () => {
     expect((await loginWith(browser, { signCount: 1 })).status).toBe(400);
     expect((await loginWith(browser, { signCount: 3 })).status).toBe(200);
   });
+
+  it("answers a challenge that has expired, though not one a moment younger", async () => {
+    let now = Date.now();
+    const app = testApp({ clock: () => now });
+    const browser = app.browser();
+    await browser.register(uniqueName());
+    browser.session = undefined;
+    const loginAfter = async (ms: number) => {
+      const options = await browser.json(browser.post("/auth/login/options"));
+      now += ms;
+      return browser.post("/auth/login/verify", { response: await browser.authenticator.get(options) });
+    };
+
+    expect((await loginAfter(CHALLENGE_LIFETIME_MS - 1)).status).toBe(200);
+    const expired = await loginAfter(CHALLENGE_LIFETIME_MS);
+
+    expect(expired.status).toBe(400);
+    expect(await expired.text()).toBe(REFUSAL);
+    expect(await globalFailuresFrom(app.storagePrefix, browser)).toEqual([
+      { ceremony: "login", cause: "unknown-challenge" },
+    ]);
+  });
 });
 
 describe("the sign counter", () => {
@@ -58,6 +82,15 @@ describe("the sign counter", () => {
     await browser.login();
 
     expect((await browser.get("/me")).status).toBe(200);
+  });
+
+  it("may fall for synced (backup-eligible) passkeys", async () => {
+    const browser = testApp().browser({ backupEligible: true });
+    await browser.register(uniqueName());
+
+    expect((await loginWith(browser, { signCount: 5 })).status).toBe(200);
+    expect((await loginWith(browser, { signCount: 0 })).status).toBe(200);
+    expect((await loginWith(browser, { signCount: 3 })).status).toBe(200);
   });
 });
 

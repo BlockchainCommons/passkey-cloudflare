@@ -1,6 +1,7 @@
 import { bytewordToken, seedSecretFromTyped } from "passkey-cloudflare/gordian";
 import { describe, expect, it } from "vitest";
 import { dumpDurableState, hex } from "./durable-state.ts";
+import { globalFailuresFrom } from "./failure-log.ts";
 import { ORIGIN, prepared, refusal, testApp, uniqueName, type Browser, type TestApp } from "./harness.ts";
 import { refusalArms } from "./refusal-arms.ts";
 
@@ -251,31 +252,39 @@ describe("invariants", () => {
   });
 
   it("no cross-purpose challenge", async () => {
-    const browser = testApp().browser();
+    const app = testApp();
+    const browser = app.browser();
     await browser.register(uniqueName());
-    const loginChallenge = (await browser.json(browser.post("/auth/login/options"))).challenge;
-    const registerOptions = await browser.json(browser.post("/auth/register/options", { memberName: uniqueName() }));
     await browser.stepUp();
-    const stepUpOptions = await browser.json(browser.post("/auth/step-up/options"));
+    const registerOptions = () =>
+      browser.json(browser.post("/auth/register/options", { memberName: uniqueName() }));
+    const loginOptions = () => browser.json(browser.post("/auth/login/options"));
+    const stepUpOptions = () => browser.json(browser.post("/auth/step-up/options"));
+    const enrolOptions = () => browser.json(browser.post("/me/credentials/enrol/options"));
+    const refused: Response[] = [];
 
-    // A login challenge presented to registration.
-    const asRegistration = await browser.post("/auth/register/verify", {
-      response: await browser.authenticator.create({ ...registerOptions, challenge: loginChallenge }),
-    });
-    // A registration challenge presented to login.
-    const loginOptions = await browser.json(browser.post("/auth/login/options"));
-    const asLogin = await browser.post("/auth/login/verify", {
-      response: await browser.authenticator.get({ ...loginOptions, challenge: registerOptions.challenge }),
-    });
-    // A step-up challenge presented to login.
-    const stepUpAsLogin = await browser.post("/auth/login/verify", {
-      response: await browser.authenticator.get({ ...loginOptions, challenge: stepUpOptions.challenge }),
-    });
+    // Registration, step-up and enrolment challenges presented to login. These
+    // come first: making a passkey below leaves the authenticator holding one
+    // the site never registered, which a login would be refused for instead.
+    for (const issue of [registerOptions, stepUpOptions, enrolOptions]) {
+      const { challenge } = await issue();
+      const response = await browser.authenticator.get({ ...(await loginOptions()), challenge });
+      refused.push(await browser.post("/auth/login/verify", { response }));
+    }
+    // Login and enrolment challenges presented to registration.
+    for (const issue of [loginOptions, enrolOptions]) {
+      const { challenge } = await issue();
+      const response = await browser.authenticator.create({ ...(await registerOptions()), challenge });
+      refused.push(await browser.post("/auth/register/verify", { response }));
+    }
 
-    for (const response of [asRegistration, asLogin, stepUpAsLogin]) {
+    for (const response of refused) {
       expect(response.status).toBe(400);
       expect(await response.text()).toBe(REFUSAL);
     }
+    const login = { ceremony: "login", cause: "unknown-challenge" };
+    const register = { ceremony: "register", cause: "unknown-challenge" };
+    expect(await globalFailuresFrom(app.storagePrefix, browser)).toEqual([login, login, login, register, register]);
   });
 
   it("no login-critical property left to defaults", async () => {
