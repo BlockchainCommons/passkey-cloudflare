@@ -45,6 +45,11 @@ export interface NewSession {
 
 export interface Principal {
   recordId: RecordId;
+  /**
+   * Always `person` today, since nothing creates an agent yet. An app that
+   * admits only people should check it now, so that it never takes a later
+   * agent for a person.
+   */
   kind: "person" | "agent";
   sessionId: string;
 }

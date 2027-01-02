@@ -57,16 +57,18 @@ passkey system (see [the
 gist](https://gist.github.com/ChristopherA/dfb0f82a1223a95fa199837142e0f989))
 and from the WebAuthn Level 3 credential record.
 
-* **Identity separate from permission.** The library answers only which principal is presenting. Roles, suspension and member names belong to the application tier. Authorization policy can change without touching credential checks.
-* **Plural passkeys from the first registration.** A person can enroll more passkeys at any time, and the last one cannot be removed ([ADR 0013](docs/adr/0013-an-identity-record-never-holds-zero-credentials.md)). Each passkey gets its own label of three Bytewords (such as `able-acid-also`), shown in the password manager beside the member name, so a person can tell their passkeys apart.
-* **No fallback to a weaker credential.** Recovery uses a single-use code and a new passkey, in one transaction. No password, email, or SMS path exists.
-* **Recovery codes are stored only as hashes.** A code is shown once and checked by its hash. Input is liberal: a code is accepted as a UR, as Bytewords, as its 12 BIP39 words, or as its bare 16 bytes.
-* **Step-up for what can lock the owner out.** Adding or revoking a passkey, rotating recovery codes, and ending other sessions each need a fresh passkey check, not just a live session.
-* **A new user handle for every passkey.** The WebAuthn user handle is random each time, presented to the authenticator and never stored, so it cannot link one person's passkeys to each other.
-* **Approvals sign the app's digest.** A signed-in person can approve a payload: their passkey signs a challenge that is exactly the application's digest of it, so the assertion is a signature anyone holding the passkey's public key can check. An approval opens no step-up window, and the library keeps nothing of the payload ([ADR 0012](docs/adr/0012-an-approval-signs-the-apps-digest.md)).
-* **One refusal for every failure.** A ceremony that fails for any reason gets the same response, sent no sooner than a timing floor measured on a deployed Worker. Only an internal ceremony failure log records the cause.
-* **Operators see state and counts, not device detail.** An operator who looks up a member sees when the record was created, whether it is suspended, how many passkeys, live sessions, and unused recovery codes it has, whether a rebind link is outstanding, and the operator log entries for that member. Operators can list every member name, with retired names marked, without a log entry; a member's state and counts are seen one member at a time, and each lookup is logged against that member ([ADR 0010](docs/adr/0010-what-an-operator-sees.md)). Device detail (passkey providers, last use, session browsers) is not shown to an operator, though it exists in storage, and every operator action is logged. This limits what an operator sees day to day, but it is no privacy guarantee: an operator runs the deployment and can read its storage directly.
-* **Every rebind link is logged with who issued it.** An operator issues one after verifying the person. An application that has verified a member in some other way may issue one with no operator, under a name it declares at setup. The entry is written before the link is made, and an application's link is refused for an operator's own record unless it allows that. Showing members the log entries on their own record is planned, and they will then be able to read the declared names, so an application should choose names it is content for them to see ([ADR 0016](docs/adr/0016-an-app-may-issue-a-rebind-link-under-a-declared-name.md)).
+* **Identity separate from permission.** The library answers only which principal is presenting. What that principal may do is the application's decision.
+* **Plural passkeys from the first registration.** A person can add passkeys at any time, each with its own label (such as `able-acid-also`), and the last one cannot be removed.
+* **No fallback to a weaker credential.** Recovery uses a single-use code and a new passkey. No password, email, or SMS path exists.
+* **Recovery codes are stored only as hashes.** A code is shown once, and can be typed back in any of several forms.
+* **Step-up for what can lock the owner out.** Adding or revoking a passkey, replacing recovery codes, and ending other sessions each need a fresh passkey check.
+* **A new user handle for every passkey.** It is random and never stored, so it cannot link one person's passkeys to each other.
+* **Approvals sign the app's digest.** A passkey can sign a payload the application chooses, and anyone holding its public key can check the signature.
+* **One refusal for every failure.** A ceremony refused for its passkey, code or link gets the same response whatever the cause, no sooner than a measured timing floor. Only an internal log records the cause.
+* **Operators see state and counts, not device detail.** They can list member names, but see a member's state and counts one member at a time, and each such lookup is logged. This is no privacy guarantee: an operator runs the deployment and can read its storage directly.
+* **Every rebind link is logged with who issued it.** The entry names the operator or, when the application issued the link, a name the application declared.
+
+[`docs/architecture.md`](docs/architecture.md) explains these practices, maps the gist's main requirements to the code and the tests that check them, says where the library departs from the gist, and lists what an application has to do itself.
 
 ## Security Assumptions
 
@@ -147,7 +149,7 @@ Not tested: Windows (including Windows Hello), Android, Linux and Firefox. Passk
 
 ### Current Work
 
-Toward 0.1.0, we are tightening verification and refusal handling, running a second architecture review, writing architecture and recovery-code documentation, and cleaning up the repository and demo for others to use. An adversarial security review follows 0.1.0.
+Toward 0.1.0, we are tightening verification and refusal handling, writing recovery-code documentation, running architecture and adversarial security reviews, and cleaning up the repository and demo for others to use.
 
 ### Version History
 
@@ -167,6 +169,7 @@ Docs include:
 
 - [`CONTEXT.md`](CONTEXT.md): Vocabulary
 - [`docs/adr/`](docs/adr/): Architectural decisions
+- [`docs/architecture.md`](docs/architecture.md): How the library meets the passkey identity gist, requirement by requirement, and what an application has to do
 - [`docs/demo-panes.md`](docs/demo-panes.md): Copying and restyling the demo's panes
 - [`docs/refusal-floor.md`](docs/refusal-floor.md): How the refusal timing floor is measured
 - [`docs/security-model.md`](docs/security-model.md): What each binding of a passkey to an identity record rests on, and ways the same passkeys could prove more without the server
